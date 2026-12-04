@@ -8,8 +8,12 @@ use crate::utils::{decimal_to_fr, decimal_to_fr_result, fr_to_bytes_be, fr_to_de
 
 /// Circom `DOM_NULLIFIER` (`0x504E554C` = "PNUL").
 pub const DOM_NULLIFIER: u64 = 0x504E_554C;
-/// Circom `DOM_NULLIFIER_V3` (`0x504E5633` = "PNV3").
+/// Circom `DOM_NULLIFIER_V3` (`0x504E5633` = "PNV3"). Old pools only.
 pub const DOM_NULLIFIER_V3: u64 = 1_346_917_939;
+/// Circom `DOM_NULLIFIER_V4` (`0x504E5634` = "PNV4").
+pub const DOM_NULLIFIER_V4: u64 = 1_346_917_940;
+/// Low limb of the nullifier domain. Leaf indices fit in 31 bits.
+pub const NULLIFIER_INDEX_SHIFT: u64 = 2_147_483_648;
 /// Circom `DOM_COMMITMENT_V4` (`0x50435634` = "PCV4").
 pub const DOM_COMMITMENT_V4: u64 = 1_346_582_068;
 
@@ -435,15 +439,15 @@ pub fn build_withdraw_merkle_witness(
     withdraw_merkle_witness_from_tree(coin, &tree)
 }
 
-/// Owner-bound nullifier: `Poseidon255(3)(DOM_NULLIFIER_V3, nullifier, Poseidon255(2)(ownerPub))`.
-/// `priv_key_scalar_decimal` is the BabyJub spend scalar; the public key is `scalar * G`.
+/// Owner-bound nullifier: `Poseidon255(3)(DOM_NULLIFIER_V4 * 2^31 + leafIndex, scalar, Poseidon255(2)(ownerPub))`.
+/// `priv_key_scalar_decimal` is hashed as given. The public key is `scalar * G`.
 /// Returns hex string of the hash bytes (32 bytes).
 pub fn calculate_nullifier_hash(
-    nullifier_decimal: &str,
     priv_key_scalar_decimal: &str,
+    leaf_index_decimal: &str,
 ) -> Result<String, String> {
-    let nullifier = decimal_to_fr_result(nullifier_decimal)?;
     let priv_key_scalar = decimal_to_fr_result(priv_key_scalar_decimal)?;
+    let leaf_index = decimal_to_fr_result(leaf_index_decimal)?;
     let scalar_bytes = fr_to_bytes_be(&priv_key_scalar);
     require_scalar_babyjub_range(&scalar_bytes)?;
     let (x, y) = cryptography::ecdh_ephemeral_public_key(&scalar_bytes);
@@ -451,7 +455,8 @@ pub fn calculate_nullifier_hash(
         Fr::from_be_bytes_mod_order(&x),
         Fr::from_be_bytes_mod_order(&y),
     );
-    let hash = poseidon_hash_3(Fr::from(DOM_NULLIFIER_V3), nullifier, owner_key_hash);
+    let domain = Fr::from(DOM_NULLIFIER_V4) * Fr::from(NULLIFIER_INDEX_SHIFT) + leaf_index;
+    let hash = poseidon_hash_3(domain, priv_key_scalar, owner_key_hash);
     let hash_bytes = fr_to_bytes_be(&hash);
     Ok(format!("0x{}", hex::encode(hash_bytes)))
 }
