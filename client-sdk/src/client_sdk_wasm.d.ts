@@ -54,8 +54,8 @@ declare module 'privacy-pool-client-sdk/pkg/client_sdk_wasm.js' {
     inputs_json: string,
   ): { proof_hex: string; public_hex: string };
   export function calculateNullifierHash(
-    nullifier_decimal: string,
     priv_key_scalar_decimal: string,
+    leaf_index_decimal: string,
   ): string;
   export function commitmentChainHex(
     value: string,

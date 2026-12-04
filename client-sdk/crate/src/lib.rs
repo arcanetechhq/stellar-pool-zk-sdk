@@ -266,15 +266,15 @@ pub fn public_to_hex(public_json: &str) -> String {
     convert::public_to_hex(public_json)
 }
 
-/// Owner-bound nullifier: Poseidon255(3)(DOM_NULLIFIER_V3, nullifier, Poseidon255(2)(ownerPub)).
-/// `priv_key_scalar_decimal` is the BabyJub spend scalar; ownerPub is scalar·G.
+/// Owner-bound nullifier: Poseidon255(3)(DOM_NULLIFIER_V4 * 2^31 + leafIndex, scalar, Poseidon255(2)(ownerPub)).
+/// The scalar is hashed as given. ownerPub is scalar·G.
 /// Returns hex string (0x...)
 #[wasm_bindgen(js_name = "calculateNullifierHash")]
 pub fn calculate_nullifier_hash(
-    nullifier_decimal: &str,
     priv_key_scalar_decimal: &str,
+    leaf_index_decimal: &str,
 ) -> Result<String, JsValue> {
-    coin::calculate_nullifier_hash(nullifier_decimal, priv_key_scalar_decimal)
+    coin::calculate_nullifier_hash(priv_key_scalar_decimal, leaf_index_decimal)
         .map_err(|e| JsValue::from_str(&e))
 }
 
