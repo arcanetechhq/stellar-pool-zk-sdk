@@ -588,14 +588,19 @@ export class PrivacyPoolSDK {
   }
 
   /**
-   * Owner-bound nullifier: Poseidon255(3)(DOM_NULLIFIER_V4 * 2^31 + leafIndex, scalar, Poseidon255(2)(ownerPub)).
-   * The scalar is hashed as given. ownerPub is scalar·G.
+   * Leaf-bound nullifier: Poseidon255(3)(DOM_NULLIFIER_V4 * 2^31 + leafIndex, nullifier, Poseidon255(2)(ownerPub)).
+   * The scalar only derives ownerPub. It is not hashed.
+   * @param nullifier Sender-chosen nullifier, decimal string
    * @param privKeyScalar Spend or raw derived escrow scalar, decimal string
    * @param leafIndex Merkle leaf index, decimal string
    * @returns Hex string (0x...) of the hash bytes
    */
-  calculateNullifierHash(privKeyScalar: string, leafIndex: string): string {
-    return this.wasm.calculateNullifierHash(privKeyScalar, leafIndex);
+  calculateNullifierHash(
+    nullifier: string,
+    privKeyScalar: string,
+    leafIndex: string,
+  ): string {
+    return this.wasm.calculateNullifierHash(nullifier, privKeyScalar, leafIndex);
   }
 
   /**

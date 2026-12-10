@@ -439,13 +439,15 @@ pub fn build_withdraw_merkle_witness(
     withdraw_merkle_witness_from_tree(coin, &tree)
 }
 
-/// Owner-bound nullifier: `Poseidon255(3)(DOM_NULLIFIER_V4 * 2^31 + leafIndex, scalar, Poseidon255(2)(ownerPub))`.
-/// `priv_key_scalar_decimal` is hashed as given. The public key is `scalar * G`.
+/// Leaf-bound nullifier: `Poseidon255(3)(DOM_NULLIFIER_V4 * 2^31 + leafIndex, nullifier, Poseidon255(2)(ownerPub))`.
+/// `priv_key_scalar_decimal` only derives `ownerPub = scalar * G`. It is not hashed.
 /// Returns hex string of the hash bytes (32 bytes).
 pub fn calculate_nullifier_hash(
+    nullifier_decimal: &str,
     priv_key_scalar_decimal: &str,
     leaf_index_decimal: &str,
 ) -> Result<String, String> {
+    let nullifier = decimal_to_fr_result(nullifier_decimal)?;
     let priv_key_scalar = decimal_to_fr_result(priv_key_scalar_decimal)?;
     let leaf_index = decimal_to_fr_result(leaf_index_decimal)?;
     let scalar_bytes = fr_to_bytes_be(&priv_key_scalar);
@@ -456,7 +458,7 @@ pub fn calculate_nullifier_hash(
         Fr::from_be_bytes_mod_order(&y),
     );
     let domain = Fr::from(DOM_NULLIFIER_V4) * Fr::from(NULLIFIER_INDEX_SHIFT) + leaf_index;
-    let hash = poseidon_hash_3(domain, priv_key_scalar, owner_key_hash);
+    let hash = poseidon_hash_3(domain, nullifier, owner_key_hash);
     let hash_bytes = fr_to_bytes_be(&hash);
     Ok(format!("0x{}", hex::encode(hash_bytes)))
 }
