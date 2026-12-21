@@ -242,3 +242,20 @@ export type {
   EcdhSharedKeyFn,
   SharedSecret,
 } from "./shared-secret";
+export {
+  assertSwapFillOwner,
+  commitSwapFill,
+  planSwapLeg,
+  randomSwapSalt,
+  randomSwapSessionId,
+  swapOwnerCommitment,
+  SWAP_LEG_MAX_INPUT_NOTES,
+} from "./swap-fill";
+export type {
+  SwapFill,
+  SwapFillCommitment,
+  SwapFillParty,
+  SwapLegPlan,
+  SwapOwnerPublicKey,
+  SwapRole,
+} from "./swap-fill";
