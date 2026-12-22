@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   PrivacyPoolSDK,
+  nkCommitFromSpendScalar,
   coordHexToDecimal,
   randomFrDecimal,
   randomFrDecimal253,
@@ -37,6 +38,7 @@ const deposit = {
   ephemeralKeyScalar: randomFrDecimal253(),
   asset: /** @type {[string, string]} */ (["1", "1"]),
   applicationId: DEFAULT_APPLICATION_ID,
+  nkCommit: await nkCommitFromSpendScalar("11"),
   recipientPublicKeys: /** @type {[string, string]} */ ([
     coordHexToDecimal(ownerPub.x),
     coordHexToDecimal(ownerPub.y),

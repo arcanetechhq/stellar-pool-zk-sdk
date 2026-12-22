@@ -7,6 +7,8 @@ export type DerivedEscrowKey = {
   scalarHex: string;
   pointXHex: string;
   pointYHex: string;
+  /** Decimal `nkCommit` for notes sent to this escrow owner. */
+  nkCommit: string;
 };
 
 const SCALAR_HEX_LENGTH = 64;
@@ -56,6 +58,7 @@ export async function derivedEscrowKey(
     scalarHex: hexFromCanonicalScalar(scalar),
     pointXHex: out.pointXHex,
     pointYHex: out.pointYHex,
+    nkCommit: out.nkCommit,
   };
 }
 

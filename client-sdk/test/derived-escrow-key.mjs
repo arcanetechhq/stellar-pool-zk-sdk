@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   BABYJUB_SUBGROUP_ORDER,
+  nkCommitFromSpendScalar,
   sampleDerivedEscrowKey,
 } from '../dist/index.node.mjs';
 
@@ -22,6 +23,10 @@ assert.equal(honoured.nonce, supplied);
 const honouredScalar = BigInt(`0x${honoured.key.scalarHex}`);
 assert.ok(honouredScalar > 0n && honouredScalar < BABYJUB_SUBGROUP_ORDER);
 
+assert.equal(
+  first.key.nkCommit,
+  await nkCommitFromSpendScalar(firstScalar.toString()),
+);
 assert.equal(first.key.scalarHex.length, 64);
 assert.equal(first.key.pointXHex.length, 64);
 assert.equal(first.key.pointYHex.length, 64);

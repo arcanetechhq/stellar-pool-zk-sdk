@@ -18,6 +18,7 @@ const layout = sixBySixBindingLayout();
 assert.equal(layout.nIns, 6);
 assert.equal(layout.nOuts, 6);
 assert.equal(layout.nAuditSlots, 12);
+assert.equal(layout.noteAuditLen, 13);
 assert.equal(layout.auditOffset, 24);
 assert.equal(layout.outputNoteOffset, 38);
 assert.equal(totalPublicSignals(layout), 58);
@@ -30,6 +31,9 @@ assert.equal(typeof audit.auditEphemeralScalar, 'string');
 const dummyWasm = {
   ecdhEphemeralPublicKeyFromScalarHex() {
     return { x: '01'.repeat(32), y: '02'.repeat(32) };
+  },
+  nkCommitDecimal() {
+    return '3';
   },
 };
 const witness = buildTransactionWitnessInput(
@@ -53,6 +57,7 @@ const witness = buildTransactionWitnessInput(
     asset: ['1', '1'],
     applicationId: '101',
     recipientPublicKeys: ['1', '2'],
+    nkCommit: '3',
   }],
   audit,
   dummyWasm,

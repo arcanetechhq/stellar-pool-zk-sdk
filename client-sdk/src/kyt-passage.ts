@@ -9,9 +9,9 @@ export const PASSAGE_ID_DOMAIN = 'privacy-pool-passage-id-v3';
 export const PASSAGE_ID_DOMAIN_V2 = 'privacy-pool-passage-id-v2';
 export const PASSAGE_ID_DOMAIN_V1 = 'privacy-pool-passage-id-v1';
 
-export const NOTE_AUDIT_LEN = 12;
+export const NOTE_AUDIT_LEN = 13;
 export const TOTAL_PUBLIC_SIGNALS = 93;
-export const NOTE_AUDIT_PLAINTEXT_LEN = 12;
+export const NOTE_AUDIT_PLAINTEXT_LEN = 13;
 
 const FIELD_BYTES = 32;
 const LENGTH_PREFIX_BYTES = 4;

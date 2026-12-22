@@ -38,6 +38,7 @@ import {
   DEFAULT_STEALTH_SIGN_NONCE,
   type SpendScalarDomain,
 } from "./stealth-sign-message";
+import { requireNkCommit } from "./nullifier-key";
 import { stealthAddressFromStellarSignature } from "./stealth-signature";
 import type { DecodedRecipientSharedSecretPreimage } from "./stealth-address";
 import {
@@ -244,11 +245,11 @@ export class PrivacyPoolSDK {
   }
 
   /**
-   * Generate a coin with the same commitment shape as on-chain deposit: pass owner public key (hex x, y).
+   * Generate a coin with the same commitment shape as on-chain deposit: pass owner public key (hex x, y) and decimal nkCommit.
    * @param amount Decimal field element (`bigint` | `string`).
    */
   generateCoinWithOwnerPub(
-    ownerPub: { x: string; y: string },
+    ownerPub: { x: string; y: string; nkCommit: string },
     amount: bigint | string,
     assetHiDecimal: string,
     assetLoDecimal: string,
@@ -258,6 +259,7 @@ export class PrivacyPoolSDK {
       this.wasm.generateCoinWithOwnerPubHex(
         ownerPub.x,
         ownerPub.y,
+        requireNkCommit(ownerPub.nkCommit, "generateCoinWithOwnerPub"),
         coinValueDecimal(amount),
         assetHiDecimal,
         assetLoDecimal,
@@ -289,13 +291,12 @@ export class PrivacyPoolSDK {
   }
 
   /**
-   * Aligned deposit coin: `secret = Poseidon₁(scalar)` and owner pub from recipient hex coords.
+   * Aligned deposit coin: `secret = Poseidon₁(scalar)`, owned by the recipient.
    * @param amount Decimal field element (`bigint` | `string`).
    */
   generateCoinForDepositWithOwnerPubHex(
     scalarHex: string,
-    ownerXHex: string,
-    ownerYHex: string,
+    owner: { x: string; y: string; nkCommit: string },
     amount: bigint | string,
     assetHiDecimal: string,
     assetLoDecimal: string,
@@ -304,8 +305,12 @@ export class PrivacyPoolSDK {
     return generatedCoinFromWasm(
       this.wasm.generateCoinForDepositWithOwnerPubHex(
         scalarHex,
-        ownerXHex,
-        ownerYHex,
+        owner.x,
+        owner.y,
+        requireNkCommit(
+          owner.nkCommit,
+          "generateCoinForDepositWithOwnerPubHex",
+        ),
         coinValueDecimal(amount),
         assetHiDecimal,
         assetLoDecimal,
@@ -389,6 +394,8 @@ export class PrivacyPoolSDK {
       publicWithdrawStroops?: bigint;
       /** Required when `publicWithdrawStroops` is set: stealth recipient for the change note (typically same as deposit). */
       changeRecipientStealthAddress?: string;
+      /** Decimal nkCommit of the change recipient. May be omitted when the change returns to the spender. */
+      changeRecipientNkCommit?: string;
       applicationId?: string;
       audit?: TransactionAuditParams;
     },
@@ -420,6 +427,11 @@ export class PrivacyPoolSDK {
         );
       }
       const change = fullV - W;
+      const changeOwner = recipientPublicKeysDecimalFromStealthAddress(
+        params.changeRecipientStealthAddress,
+      );
+      const returnsToSpender =
+        changeOwner[0] === w0.ownerPub[0] && changeOwner[1] === w0.ownerPub[1];
       publicWithdrawals = [W.toString()];
       const changeDeposit: DepositObject = {
         value: change.toString(),
@@ -427,9 +439,13 @@ export class PrivacyPoolSDK {
         ephemeralKeyScalar: randomFrDecimal253(),
         asset: [coin.asset_hi, coin.asset_lo],
         applicationId: params.applicationId ?? "0",
-        recipientPublicKeys: recipientPublicKeysDecimalFromStealthAddress(
-          params.changeRecipientStealthAddress,
-        ),
+        recipientPublicKeys: changeOwner,
+        nkCommit: returnsToSpender
+          ? this.wasm.nkCommitDecimal(params.privKeyScalar)
+          : requireNkCommit(
+              params.changeRecipientNkCommit,
+              "proveWithdrawal changeRecipientNkCommit",
+            ),
       };
       deposits = [changeDeposit];
     } else {
@@ -530,6 +546,7 @@ export class PrivacyPoolSDK {
     const wasmEcdh: WasmEcdhPointFns = {
       ecdhEphemeralPublicKeyFromScalarHex: (h) =>
         this.wasm.ecdhEphemeralPublicKeyFromScalarHex(h),
+      nkCommitDecimal: (scalar) => this.wasm.nkCommitDecimal(scalar),
     };
     const { nIns, nOuts, publicNInputs, publicNOutputs } = this.layout;
     const witnessInput = await measureStage("witness", () =>
@@ -588,19 +605,14 @@ export class PrivacyPoolSDK {
   }
 
   /**
-   * Leaf-bound nullifier: Poseidon255(3)(DOM_NULLIFIER_V4 * 2^31 + leafIndex, nullifier, Poseidon255(2)(ownerPub)).
-   * The scalar only derives ownerPub. It is not hashed.
-   * @param nullifier Sender-chosen nullifier, decimal string
+   * Leaf-bound nullifier: Poseidon255(3)(DOM_NULLIFIER_V4 * 2^31 + leafIndex, nk, Poseidon255(2)(ownerPub)).
+   * The spend scalar gives both nk and ownerPub, so the sender-chosen nullifier plays no part.
    * @param privKeyScalar Spend or raw derived escrow scalar, decimal string
    * @param leafIndex Merkle leaf index, decimal string
    * @returns Hex string (0x...) of the hash bytes
    */
-  calculateNullifierHash(
-    nullifier: string,
-    privKeyScalar: string,
-    leafIndex: string,
-  ): string {
-    return this.wasm.calculateNullifierHash(nullifier, privKeyScalar, leafIndex);
+  calculateNullifierHash(privKeyScalar: string, leafIndex: string): string {
+    return this.wasm.calculateNullifierHash(privKeyScalar, leafIndex);
   }
 
   /**

@@ -8,6 +8,7 @@ import {
   type SpendScalarDomain,
 } from "./stealth-sign-message";
 import { privKeyScalarDecimalFromStellarSignature } from "./stealth-signature";
+import { nkCommitFromSpendScalar } from "./nullifier-key";
 import { PrivacyPoolSDK } from "./sdk";
 import { submitApprovedKytPassage } from "./kyt-flow";
 import {
@@ -90,6 +91,8 @@ async function main() {
     await handleStealthFromSignature(args.slice(1));
   } else if (command === "priv-scalar-from-signature") {
     await handlePrivScalarFromSignature(args.slice(1));
+  } else if (command === "nk-commit-from-signature") {
+    await handleNkCommitFromSignature(args.slice(1));
   } else if (command === "stealth-pubkey-hex") {
     handleStealthPubkeyHex(args.slice(1));
   } else if (command === "kyt-submit-approved") {
@@ -115,8 +118,9 @@ Commands:
     --application-id <dec>         Application id (decimal Fr); default: APPLICATION_ID env or 101
     --scalar <hex>                 32-byte depositor ephemeral scalar (64 hex, optional 0x); coin.secret = Poseidon₁(scalar) (deposit.circom)
     --stealth <stpl1...>           With --scalar: ECDH(scalar, recipient) shared secret + aligned commitment (requires WASM ecdhSharedKey)
+    --nk-commit <dec>              Required with --stealth: recipient nkCommit from the registry. A wrong value makes the note unspendable
 
-  random-scalar                    Print random 32-byte hex scalar with integer < 2^253 (BabyJub / circom)
+  random-scalar                    Print random 32-byte hex scalar below the BabyJub subgroup order
 
   stealth-sign-message             Print message to sign (Stellar wallet / stellar CLI)
     --address <G...>               Stellar account address (required)
@@ -135,6 +139,8 @@ Commands:
     --schema-version <u32>
 
   priv-scalar-from-signature       Print privKeyScalar (decimal Fr) from domain-separated spend digest
+
+  nk-commit-from-signature         Print nkCommit (decimal Fr) for the same signature (registry nk_commit, --nk-commit)
 
   stealth-pubkey-hex                Decode a stpl1 stealth address into its BabyJubJub public key
     --stealth <stpl1...>            Stealth address to decode
@@ -164,6 +170,7 @@ Commands:
     --ephemeral-y <hex>            Depositor ECDH point y (64 hex chars, optional 0x)
     --public-withdraw-stroops <u64> Optional: amount to withdraw publicly (must be < coin.value). Rest stays in pool as change.
     --change-stealth <stpl1...>    Required with --public-withdraw-stroops: stealth for the change note (same as deposit)
+    --change-nk-commit <dec>       nkCommit of the change recipient; only needed when the change goes to somebody else
     --application-id <dec>         Application id (decimal Fr); default: APPLICATION_ID env or 101
     --profile <2x2|6x6|10x1>       Circuit artifact profile (default: ZK_PROFILE / ZK_CONFIG_NONCE=7 → 6x6, 10 → 10x1)
     --output-proof <file>          Write proof hex to file
@@ -176,6 +183,7 @@ Commands:
     --token <C...>               Asset contract id (or set TOKEN_ADDRESS)
     --coin <file>                With --ephemeral-scalar-hex: use coin nullifier/value (aligned with generate --scalar --stealth)
     --ephemeral-scalar-hex <hex>  Same 32-byte hex as deposit / generate --scalar
+    --nk-commit <dec>            Recipient nkCommit from the registry; not needed with --coin
     --value <dec>                Deposit amount (stroops as decimal Fr); optional if --coin (must match coin)
     --application-id <dec>       Application id (decimal Fr); default: APPLICATION_ID env or 101
     --profile <2x2|6x6|10x1>     Circuit artifact profile (default: ZK_PROFILE / ZK_CONFIG_NONCE=7 → 6x6, 10 → 10x1)
@@ -319,7 +327,9 @@ function handleStealthPubkeyHex(args: string[]) {
   console.log(y);
 }
 
-async function handlePrivScalarFromSignature(args: string[]) {
+async function privKeyScalarFromSignatureArgs(
+  args: string[],
+): Promise<string> {
   const parsed = parseArgs(args);
   let sig = parsed["signature"];
   if (parsed["signature-file"]) {
@@ -331,11 +341,20 @@ async function handlePrivScalarFromSignature(args: string[]) {
     );
     process.exit(1);
   }
-  const dec = await privKeyScalarDecimalFromStellarSignature(
+  return privKeyScalarDecimalFromStellarSignature(
     sig.trim(),
     requireSpendScalarDomain(parsed),
   );
-  console.log(dec);
+}
+
+async function handlePrivScalarFromSignature(args: string[]) {
+  console.log(await privKeyScalarFromSignatureArgs(args));
+}
+
+async function handleNkCommitFromSignature(args: string[]) {
+  console.log(
+    await nkCommitFromSpendScalar(await privKeyScalarFromSignatureArgs(args)),
+  );
 }
 
 function handleRandomScalar() {
@@ -423,8 +442,7 @@ async function handleGenerate(args: string[]) {
     const { x, y } = decodeStealthAddress(stealth);
     coin = sdk.generateCoinForDepositWithOwnerPubHex(
       scalar,
-      x,
-      y,
+      { x, y, nkCommit: requireParsedArg(parsed, "nk-commit") },
       amount,
       assetHi,
       assetLo,
@@ -534,6 +552,7 @@ async function handleWithdraw(args: string[]) {
             0n,
           ),
           changeRecipientStealthAddress: changeStealth,
+          changeRecipientNkCommit: parsed["change-nk-commit"],
         }
       : {}),
   });
@@ -612,6 +631,7 @@ async function handleDepositProof(args: string[]) {
       nullifier: c.nullifier,
       ephemeralKeyScalar: scalarHexToFrDecimal(ephemeralScalarHex),
       recipientPublicKeys,
+      nkCommit: c.nk_commit,
       asset: [ah, al],
       applicationId,
     };
@@ -627,6 +647,7 @@ async function handleDepositProof(args: string[]) {
       nullifier: randomFrDecimal(),
       ephemeralKeyScalar: randomFrDecimal253(),
       recipientPublicKeys,
+      nkCommit: requireParsedArg(parsed, "nk-commit"),
       asset: [assetHi, assetLo],
       applicationId,
     };

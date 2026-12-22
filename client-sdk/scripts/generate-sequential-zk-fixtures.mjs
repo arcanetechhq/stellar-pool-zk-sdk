@@ -68,6 +68,9 @@ async function main() {
   const sigHex = receiver.sign(Buffer.from(message, 'utf8')).toString('hex');
 
   const stealth = cliLastLine(['stealth-from-signature', '--signature', sigHex, ...domainFlags]);
+  const nkCommit = cliLastLine([
+    'nk-commit-from-signature', '--signature', sigHex, ...domainFlags,
+  ]);
   const depositScalarHex = cliLastLine(['random-scalar']);
 
   const coinFile = join(OUT_DIR, '.coin.json.tmp');
@@ -76,6 +79,7 @@ async function main() {
     '--token', tokenAddress,
     '--scalar', depositScalarHex,
     '--stealth', stealth,
+    '--nk-commit', nkCommit,
     '--amount', '1000000000',
     '-o', coinFile,
   ]);

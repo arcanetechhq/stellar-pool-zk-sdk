@@ -1,5 +1,6 @@
 import { bech32 } from 'bech32';
 
+import { BABYJUB_SUBGROUP_ORDER } from './domain-separators';
 import type { DecodedStealthAddress, Hex } from './stealth-address';
 
 /** BabyJubJub affine point for ECDH (depositors’ published keys, etc.). */
@@ -78,24 +79,25 @@ function require32(label: string, bytes: Uint8Array): void {
 }
 
 /**
- * 32-byte big-endian integer as hex (64 chars), **< 2^253**, so BabyJub ECDH matches
- * `circuits/encryption.circom` `Num2Bits(253)` and `libs/cryptography` `scalar_mul_253`.
+ * 32-byte big-endian integer as hex (64 chars), uniform in **(0, l)** for the BabyJub subgroup order `l`.
+ * `CanonicalBabyScalar` in `circuits/babyjub_subgroup.circom` rejects every other scalar.
  */
 export function generateRandomScalarHex32(): Hex {
   const g = globalThis.crypto;
   if (!g?.getRandomValues) {
     throw new Error('ephemeral-key: crypto.getRandomValues is required');
   }
-  const max = 1n << 253n;
   for (let attempt = 0; attempt < 65536; attempt++) {
     const b = new Uint8Array(32);
     g.getRandomValues(b);
+    b[0] &= 0x0f; // l < 2^252
     const hex = bytesToHex(b);
-    if (BigInt(`0x${hex}`) < max) {
+    const value = BigInt(`0x${hex}`);
+    if (value > 0n && value < BABYJUB_SUBGROUP_ORDER) {
       return hex;
     }
   }
-  throw new Error('ephemeral-key: failed to sample scalar < 2^253');
+  throw new Error('ephemeral-key: failed to sample a scalar below the BabyJub subgroup order');
 }
 
 /** Bech32 `epk1`: encodes `x ‖ y` (64 bytes). */

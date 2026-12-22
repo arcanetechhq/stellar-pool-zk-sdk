@@ -1,7 +1,11 @@
 use ark_bn254::Fr;
 use ark_ff::PrimeField;
+use num_bigint::BigUint;
+use num_traits::Zero;
 use serde::{Deserialize, Serialize};
 
+use crate::derived_escrow::babyjub_subgroup_order;
+use crate::nullifier_key::{nullifier_key, reduce_spend_scalar};
 use crate::poseidon::{poseidon_hash_1, poseidon_hash_2, poseidon_hash_3};
 use crate::stealth::parse_scalar_hex;
 use crate::utils::{decimal_to_fr, decimal_to_fr_result, fr_to_bytes_be, fr_to_decimal};
@@ -14,15 +18,14 @@ pub const DOM_NULLIFIER_V3: u64 = 1_346_917_939;
 pub const DOM_NULLIFIER_V4: u64 = 1_346_917_940;
 /// Low limb of the nullifier domain. Leaf indices fit in 31 bits.
 pub const NULLIFIER_INDEX_SHIFT: u64 = 2_147_483_648;
-/// Circom `DOM_COMMITMENT_V4` (`0x50435634` = "PCV4").
-pub const DOM_COMMITMENT_V4: u64 = 1_346_582_068;
+/// Circom `DOM_COMMITMENT_V5` (`0x50433635` = "PC65").
+pub const DOM_COMMITMENT_V5: u64 = 1_346_582_069;
 
-/// Circom BabyJub `Num2Bits(253)` / `libs/cryptography` `scalar_mul_253`: BE integer < 2^253.
+/// Circom `CanonicalBabyScalar`: nonzero and below the BabyJub subgroup order.
 fn require_scalar_babyjub_range(sb: &[u8; 32]) -> Result<(), String> {
-    if sb[0] & 0xE0 != 0 {
-        return Err(
-            "scalar must represent an integer < 2^253 (BabyJub ECDH / circom Num2Bits(253))".into(),
-        );
+    let scalar = BigUint::from_bytes_be(sb);
+    if scalar.is_zero() || scalar >= babyjub_subgroup_order() {
+        return Err("scalar must be nonzero and below the BabyJub subgroup order".into());
     }
     Ok(())
 }
@@ -33,25 +36,32 @@ pub const COIN_VALUE: u64 = 1_000_000_000;
 /// Tree depth (must match the circuit and contract)
 pub const TREE_DEPTH: u32 = 20;
 
-/// Owner BabyJubJub public key (`ownerPub` in `circuits/commitment.circom`).
+/// Owner BabyJubJub public key and Nullifier Key Commitment (`ownerPub`, `nkCommit` in
+/// `circuits/commitment.circom`). A note with somebody else's `nk_commit` cannot be spent by anyone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OwnerPub {
     pub x: Fr,
     pub y: Fr,
+    pub nk_commit: Fr,
 }
 
 impl OwnerPub {
-    pub fn from_field_elements(x: Fr, y: Fr) -> Self {
-        Self { x, y }
+    pub fn from_field_elements(x: Fr, y: Fr, nk_commit: Fr) -> Self {
+        Self { x, y, nk_commit }
     }
 
-    /// Parse 32-byte big-endian coordinates from hex.
-    pub fn from_coord_hex(x_hex: &str, y_hex: &str) -> Result<Self, String> {
+    /// Parse 32-byte big-endian coordinates from hex and `nk_commit` from decimal.
+    pub fn from_coord_hex(
+        x_hex: &str,
+        y_hex: &str,
+        nk_commit_decimal: &str,
+    ) -> Result<Self, String> {
         let xb = parse_scalar_hex(x_hex)?;
         let yb = parse_scalar_hex(y_hex)?;
         Ok(Self {
             x: Fr::from_be_bytes_mod_order(&xb),
             y: Fr::from_be_bytes_mod_order(&yb),
+            nk_commit: decimal_to_fr_result(nk_commit_decimal)?,
         })
     }
 }
@@ -65,6 +75,8 @@ pub struct CoinData {
     /// Decimal Fr strings for Stellar asset contract id (`asset[0]`, `asset[1]` in `commitment.circom`).
     pub asset_hi: String,
     pub asset_lo: String,
+    /// Decimal Fr `nkCommit` of the owner.
+    pub nk_commit: String,
     #[serde(default = "default_application_id")]
     pub application_id: String,
 }
@@ -113,7 +125,7 @@ pub struct StateFile {
 /// Privacy-pool leaf hash (matches `circuits/commitment.circom` `CommitmentHasher`):
 /// `ownerKeyHash = Poseidon255(2)(ownerPub)`,
 /// `precommitment = Poseidon255(3)(secret, ownerMode, ownerKeyHash)`,
-/// commitment is the five-link `Poseidon255(3)` chain under `DOM_COMMITMENT_V4`.
+/// commitment is the five-link `Poseidon255(3)` chain under `DOM_COMMITMENT_V5 * 2 + ownerMode`.
 /// Registered notes use `owner_mode = 0`.
 pub fn commitment_chain(
     value: Fr,
@@ -146,11 +158,17 @@ pub fn commitment_chain_with_accumulator(
     application_id: Fr,
     accumulator: Fr,
 ) -> Fr {
-    let link0 = poseidon_hash_3(Fr::from(DOM_COMMITMENT_V4), value, secret);
+    let domain = Fr::from(DOM_COMMITMENT_V5 * 2) + owner_mode;
+    let link0 = poseidon_hash_3(domain, value, precommitment(secret, owner_pub, owner_mode));
     let link1 = poseidon_hash_3(link0, nullifier, owner_pub.x);
-    let link2 = poseidon_hash_3(link1, owner_pub.y, owner_mode);
+    let link2 = poseidon_hash_3(link1, owner_pub.y, owner_pub.nk_commit);
     let link3 = poseidon_hash_3(link2, asset[0], asset[1]);
     poseidon_hash_3(link3, application_id, accumulator)
+}
+
+fn precommitment(secret: Fr, owner_pub: OwnerPub, owner_mode: Fr) -> Fr {
+    let owner_key_hash = poseidon_hash_2(owner_pub.x, owner_pub.y);
+    poseidon_hash_3(secret, owner_mode, owner_key_hash)
 }
 
 pub fn commitment_and_precommitment(
@@ -162,8 +180,6 @@ pub fn commitment_and_precommitment(
     application_id: Fr,
     owner_mode: Fr,
 ) -> (Fr, Fr) {
-    let owner_key_hash = poseidon_hash_2(owner_pub.x, owner_pub.y);
-    let precommitment = poseidon_hash_3(secret, owner_mode, owner_key_hash);
     let commitment = commitment_chain(
         value,
         secret,
@@ -173,7 +189,7 @@ pub fn commitment_and_precommitment(
         asset,
         application_id,
     );
-    (commitment, precommitment)
+    (commitment, precommitment(secret, owner_pub, owner_mode))
 }
 
 pub fn generate_commitment(
@@ -227,6 +243,7 @@ fn generated_coin_from_fields(
             commitment: fr_to_decimal(&commitment),
             asset_hi: fr_to_decimal(&asset[0]),
             asset_lo: fr_to_decimal(&asset[1]),
+            nk_commit: fr_to_decimal(&owner_pub.nk_commit),
             application_id: fr_to_decimal(&application_id),
         },
         commitment_hex: format!("0x{}", hex::encode(commitment_bytes)),
@@ -245,11 +262,14 @@ pub fn generate_coin(
 ) -> Result<GeneratedCoin, String> {
     let mut ss_x = [0u8; 32];
     let mut ss_y = [0u8; 32];
+    let mut nk_commit = [0u8; 32];
     getrandom::getrandom(&mut ss_x).map_err(|e| e.to_string())?;
     getrandom::getrandom(&mut ss_y).map_err(|e| e.to_string())?;
+    getrandom::getrandom(&mut nk_commit).map_err(|e| e.to_string())?;
     let owner_pub = OwnerPub {
         x: Fr::from_be_bytes_mod_order(&ss_x),
         y: Fr::from_be_bytes_mod_order(&ss_y),
+        nk_commit: Fr::from_be_bytes_mod_order(&nk_commit),
     };
     generate_coin_with_owner_pub(
         owner_pub,
@@ -309,14 +329,17 @@ pub fn generate_coin_with_deposit_ephemeral_scalar_hex(
     let mut nullifier_bytes = [0u8; 32];
     let mut ss_x = [0u8; 32];
     let mut ss_y = [0u8; 32];
+    let mut nk_commit = [0u8; 32];
     getrandom::getrandom(&mut nullifier_bytes).map_err(|e| e.to_string())?;
     getrandom::getrandom(&mut ss_x).map_err(|e| e.to_string())?;
     getrandom::getrandom(&mut ss_y).map_err(|e| e.to_string())?;
+    getrandom::getrandom(&mut nk_commit).map_err(|e| e.to_string())?;
 
     let nullifier = Fr::from_be_bytes_mod_order(&nullifier_bytes);
     let owner_pub = OwnerPub {
         x: Fr::from_be_bytes_mod_order(&ss_x),
         y: Fr::from_be_bytes_mod_order(&ss_y),
+        nk_commit: Fr::from_be_bytes_mod_order(&nk_commit),
     };
 
     let asset = [asset_hi, asset_lo];
@@ -336,6 +359,7 @@ pub fn generate_coin_for_deposit_with_owner_pub_hex(
     scalar_hex: &str,
     owner_x_hex: &str,
     owner_y_hex: &str,
+    nk_commit_decimal: &str,
     amount_decimal: &str,
     asset_hi: Fr,
     asset_lo: Fr,
@@ -346,7 +370,7 @@ pub fn generate_coin_for_deposit_with_owner_pub_hex(
     require_scalar_babyjub_range(&sb)?;
     let ephemeral_key_scalar = Fr::from_be_bytes_mod_order(&sb);
     let secret = poseidon_hash_1(ephemeral_key_scalar);
-    let owner_pub = OwnerPub::from_coord_hex(owner_x_hex, owner_y_hex)?;
+    let owner_pub = OwnerPub::from_coord_hex(owner_x_hex, owner_y_hex, nk_commit_decimal)?;
     let value = decimal_to_fr_result(amount_decimal)?;
 
     let mut nullifier_bytes = [0u8; 32];
@@ -439,26 +463,23 @@ pub fn build_withdraw_merkle_witness(
     withdraw_merkle_witness_from_tree(coin, &tree)
 }
 
-/// Leaf-bound nullifier: `Poseidon255(3)(DOM_NULLIFIER_V4 * 2^31 + leafIndex, nullifier, Poseidon255(2)(ownerPub))`.
-/// `priv_key_scalar_decimal` only derives `ownerPub = scalar * G`. It is not hashed.
+/// Leaf-bound nullifier: `Poseidon255(3)(DOM_NULLIFIER_V4 * 2^31 + leafIndex, nk, Poseidon255(2)(ownerPub))`.
+/// `nk` and `ownerPub` come from the spend scalar. The raw derived escrow scalar is accepted.
 /// Returns hex string of the hash bytes (32 bytes).
 pub fn calculate_nullifier_hash(
-    nullifier_decimal: &str,
     priv_key_scalar_decimal: &str,
     leaf_index_decimal: &str,
 ) -> Result<String, String> {
-    let nullifier = decimal_to_fr_result(nullifier_decimal)?;
-    let priv_key_scalar = decimal_to_fr_result(priv_key_scalar_decimal)?;
+    let priv_key_scalar = reduce_spend_scalar(decimal_to_fr_result(priv_key_scalar_decimal)?)?;
     let leaf_index = decimal_to_fr_result(leaf_index_decimal)?;
     let scalar_bytes = fr_to_bytes_be(&priv_key_scalar);
-    require_scalar_babyjub_range(&scalar_bytes)?;
     let (x, y) = cryptography::ecdh_ephemeral_public_key(&scalar_bytes);
     let owner_key_hash = poseidon_hash_2(
         Fr::from_be_bytes_mod_order(&x),
         Fr::from_be_bytes_mod_order(&y),
     );
     let domain = Fr::from(DOM_NULLIFIER_V4) * Fr::from(NULLIFIER_INDEX_SHIFT) + leaf_index;
-    let hash = poseidon_hash_3(domain, nullifier, owner_key_hash);
+    let hash = poseidon_hash_3(domain, nullifier_key(priv_key_scalar)?, owner_key_hash);
     let hash_bytes = fr_to_bytes_be(&hash);
     Ok(format!("0x{}", hex::encode(hash_bytes)))
 }
@@ -471,6 +492,7 @@ pub fn commitment_chain_hex(
     owner_x: &str,
     owner_y: &str,
     owner_mode: &str,
+    nk_commit: &str,
     asset_hi: &str,
     asset_lo: &str,
     application_id: &str,
@@ -478,6 +500,7 @@ pub fn commitment_chain_hex(
     let owner_pub = OwnerPub::from_field_elements(
         decimal_to_fr_result(owner_x)?,
         decimal_to_fr_result(owner_y)?,
+        decimal_to_fr_result(nk_commit)?,
     );
     let commitment = commitment_chain(
         decimal_to_fr_result(value)?,
@@ -501,6 +524,7 @@ pub fn commitment_chain_hex_with_accumulator(
     owner_x: &str,
     owner_y: &str,
     owner_mode: &str,
+    nk_commit: &str,
     asset_hi: &str,
     asset_lo: &str,
     application_id: &str,
@@ -509,6 +533,7 @@ pub fn commitment_chain_hex_with_accumulator(
     let owner_pub = OwnerPub::from_field_elements(
         decimal_to_fr_result(owner_x)?,
         decimal_to_fr_result(owner_y)?,
+        decimal_to_fr_result(nk_commit)?,
     );
     let commitment = commitment_chain_with_accumulator(
         decimal_to_fr_result(value)?,
@@ -559,6 +584,7 @@ mod tests {
             &hex_scalar,
             &sx,
             &sy,
+            "17",
             &COIN_VALUE.to_string(),
             az,
             az,
@@ -568,7 +594,7 @@ mod tests {
         let sb = parse_scalar_hex(&hex_scalar).unwrap();
         let s_fr = Fr::from_be_bytes_mod_order(&sb);
         let secret = poseidon_hash_1(s_fr);
-        let owner_pub = OwnerPub::from_coord_hex(&sx, &sy).unwrap();
+        let owner_pub = OwnerPub::from_coord_hex(&sx, &sy, "17").unwrap();
         let nullifier = decimal_to_fr(&coin.coin.nullifier);
         let value = decimal_to_fr(&coin.coin.value);
         let asset = [az, az];
@@ -604,7 +630,7 @@ mod tests {
         let value = Fr::from(100u64);
         let asset = [Fr::from(1u64), Fr::from(1u64)];
         let application_id = Fr::from(101u64);
-        let owner_pub = OwnerPub::from_field_elements(Fr::from(11u64), Fr::from(13u64));
+        let owner_pub = OwnerPub::from_field_elements(Fr::from(11u64), Fr::from(13u64), Fr::from(17u64));
         let owner_key_hash = poseidon_hash_2(owner_pub.x, owner_pub.y);
         let v1_precommitment = poseidon_hash_2(secret, owner_key_hash);
         let v2_registered = commitment_and_precommitment(
@@ -693,12 +719,36 @@ mod tests {
         let a0 = Fr::from(3u64);
         let a1 = Fr::from(4u64);
         let app_id = Fr::from(0u64);
-        let owner_pub = OwnerPub::from_field_elements(Fr::from(10u64), Fr::from(11u64));
+        let owner_pub = OwnerPub::from_field_elements(Fr::from(10u64), Fr::from(11u64), Fr::from(17u64));
         let owner_mode = Fr::from(0u64);
         let expected = commitment_chain(v, s, n, owner_pub, owner_mode, [a0, a1], app_id);
         assert_eq!(
             generate_commitment(n, v, s, owner_pub, [a0, a1], app_id),
             expected
         );
+    }
+
+    #[test]
+    fn the_commitment_binds_the_nullifier_key() {
+        let [one, two] = [17u64, 18].map(|nk_commit| {
+            let owner = OwnerPub::from_field_elements(
+                Fr::from(11u64),
+                Fr::from(13u64),
+                Fr::from(nk_commit),
+            );
+            let n = Fr::from(1u64);
+            generate_commitment(n, n, n, owner, [n, n], n)
+        });
+        assert_ne!(one, two);
+    }
+
+    #[test]
+    fn scalars_outside_the_subgroup_are_rejected() {
+        let check = |scalar: BigUint| {
+            require_scalar_babyjub_range(&parse_scalar_hex(&format!("{scalar:064x}")).unwrap())
+        };
+        assert!(check(babyjub_subgroup_order() - 1u32).is_ok());
+        assert!(check(babyjub_subgroup_order()).is_err());
+        assert!(check(BigUint::zero()).is_err());
     }
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   PrivacyPoolSDK,
+  nkCommitFromSpendScalar,
   withdrawObjectFromMerkleWitness,
   randomFrDecimal,
   randomFrDecimal253,
@@ -16,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 const EIGHTEEN_DECIMAL_PLUS_ONE = '1000000000000000001';
 const ASSET = /** @type {[string, string]} */ (['1', '1']);
 const OWNER_SCALAR_HEX = '0b'.padStart(64, '0');
+const OWNER_NK_COMMIT = await nkCommitFromSpendScalar('11');
 
 /**
  * @param {InstanceType<typeof PrivacyPoolSDK>} sdk
@@ -39,6 +41,7 @@ function depositObject(sdk, value) {
     ephemeralKeyScalar: randomFrDecimal253(),
     asset: ASSET,
     applicationId: DEFAULT_APPLICATION_ID,
+    nkCommit: OWNER_NK_COMMIT,
     recipientPublicKeys: /** @type {[string, string]} */ ([
       coordHexToDecimal(ownerPub.x),
       coordHexToDecimal(ownerPub.y),
@@ -53,7 +56,7 @@ function depositObject(sdk, value) {
 function spendWithdrawObject(sdk, value) {
   const ownerPub = sdk.ecdhEphemeralPublicKeyFromScalarHex(OWNER_SCALAR_HEX);
   const generated = sdk.generateCoinWithOwnerPub(
-    ownerPub,
+    { ...ownerPub, nkCommit: OWNER_NK_COMMIT },
     value,
     ASSET[0],
     ASSET[1],

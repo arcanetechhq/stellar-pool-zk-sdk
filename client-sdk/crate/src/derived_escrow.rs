@@ -3,8 +3,9 @@ use cryptography::{ecdh_ephemeral_public_key, CoordBytes};
 use num_bigint::BigUint;
 use num_traits::Zero;
 
+use crate::nullifier_key::{nk_commit, nullifier_key};
 use crate::poseidon::{poseidon_hash_2, poseidon_hash_3};
-use crate::utils::fr_to_bytes_be;
+use crate::utils::{fr_to_bytes_be, fr_to_decimal};
 
 /// Domain tag `PESC` (`0x50455343`). Byte-identical across Rust, JS, and Core.
 pub const DOM_ESCROW: u64 = 0x5045_5343;
@@ -18,6 +19,8 @@ pub struct DerivedEscrowKey {
     pub scalar_hex: String,
     pub point_x_hex: String,
     pub point_y_hex: String,
+    /// Decimal Fr. Notes sent to this escrow owner must commit to it.
+    pub nk_commit: String,
 }
 
 fn fr_from_u64(value: u64) -> Fr {
@@ -28,7 +31,7 @@ fn coord_to_hex(bytes: &CoordBytes) -> String {
     hex::encode(bytes)
 }
 
-fn babyjub_subgroup_order() -> BigUint {
+pub(crate) fn babyjub_subgroup_order() -> BigUint {
     BigUint::parse_bytes(BABYJUB_SUBGROUP_ORDER.as_bytes(), 10)
         .expect("BabyJubJub subgroup order is a valid decimal")
 }
@@ -48,10 +51,12 @@ fn raw_derived_scalar(nonce: Fr, recipient_hi: Fr, recipient_lo: Fr) -> Fr {
 fn key_from_in_range_scalar(scalar: Fr) -> DerivedEscrowKey {
     let scalar_bytes = fr_to_bytes_be(&scalar);
     let (x, y) = ecdh_ephemeral_public_key(&scalar_bytes);
+    let nullifier_key = nullifier_key(scalar).expect("an in-range escrow scalar is not zero");
     DerivedEscrowKey {
         scalar_hex: hex::encode(scalar_bytes),
         point_x_hex: coord_to_hex(&x),
         point_y_hex: coord_to_hex(&y),
+        nk_commit: fr_to_decimal(&nk_commit(nullifier_key)),
     }
 }
 

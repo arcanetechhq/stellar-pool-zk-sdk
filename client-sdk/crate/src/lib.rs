@@ -3,6 +3,7 @@ pub mod convert;
 pub mod derived_escrow;
 pub mod groth16;
 pub mod merkle;
+pub mod nullifier_key;
 pub mod params;
 pub mod poseidon;
 pub mod stealth;
@@ -26,7 +27,7 @@ static NEXT_TREE_ID: AtomicU32 = AtomicU32::new(1);
 /// Generate a new coin with random nullifier, secret, and owner public-key field elements.
 /// `amount_decimal` is an arbitrary-precision decimal field element (never JS `number`).
 /// `asset_hi_decimal` / `asset_lo_decimal` are decimal Fr strings for the Stellar asset contract id (two limbs).
-/// Returns JSON: { coin: { value, nullifier, secret, commitment, asset_hi, asset_lo }, commitment_hex, precommitement_hex }
+/// Returns JSON: { coin: { value, nullifier, secret, commitment, asset_hi, asset_lo, nk_commit }, commitment_hex, precommitement_hex }
 #[wasm_bindgen(js_name = "generateCoin")]
 pub fn generate_coin(
     amount_decimal: &str,
@@ -41,17 +42,18 @@ pub fn generate_coin(
     serde_wasm_bindgen::to_value(&generated).map_err(|e| JsValue::from_str(&format!("{e}")))
 }
 
-/// Same as `generateCoin`, but commitment uses the given owner public key (64-char hex coords).
+/// Same as `generateCoin`, but commitment uses the given owner public key (64-char hex coords) and decimal `nkCommit`.
 #[wasm_bindgen(js_name = "generateCoinWithOwnerPubHex")]
 pub fn generate_coin_with_owner_pub_hex(
     owner_x_hex: &str,
     owner_y_hex: &str,
+    nk_commit_decimal: &str,
     amount_decimal: &str,
     asset_hi_decimal: &str,
     asset_lo_decimal: &str,
     application_id_decimal: &str,
 ) -> Result<JsValue, JsValue> {
-    let owner_pub = coin::OwnerPub::from_coord_hex(owner_x_hex, owner_y_hex)
+    let owner_pub = coin::OwnerPub::from_coord_hex(owner_x_hex, owner_y_hex, nk_commit_decimal)
         .map_err(|e| JsValue::from_str(&e))?;
     let hi = decimal_to_fr_result(asset_hi_decimal).map_err(|e| JsValue::from_str(&e))?;
     let lo = decimal_to_fr_result(asset_lo_decimal).map_err(|e| JsValue::from_str(&e))?;
@@ -94,6 +96,7 @@ pub fn generate_coin_for_deposit_with_owner_pub_hex(
     scalar_hex: &str,
     owner_x_hex: &str,
     owner_y_hex: &str,
+    nk_commit_decimal: &str,
     amount_decimal: &str,
     asset_hi_decimal: &str,
     asset_lo_decimal: &str,
@@ -105,6 +108,7 @@ pub fn generate_coin_for_deposit_with_owner_pub_hex(
         scalar_hex,
         owner_x_hex,
         owner_y_hex,
+        nk_commit_decimal,
         amount_decimal,
         hi,
         lo,
@@ -266,21 +270,25 @@ pub fn public_to_hex(public_json: &str) -> String {
     convert::public_to_hex(public_json)
 }
 
-/// Leaf-bound nullifier: Poseidon255(3)(DOM_NULLIFIER_V4 * 2^31 + leafIndex, nullifier, Poseidon255(2)(ownerPub)).
-/// The scalar only derives ownerPub. It is not hashed.
+/// Leaf-bound nullifier: Poseidon255(3)(DOM_NULLIFIER_V4 * 2^31 + leafIndex, nk, Poseidon255(2)(ownerPub)).
+/// The scalar gives both nk and ownerPub.
 /// Returns hex string (0x...)
 #[wasm_bindgen(js_name = "calculateNullifierHash")]
 pub fn calculate_nullifier_hash(
-    nullifier_decimal: &str,
     priv_key_scalar_decimal: &str,
     leaf_index_decimal: &str,
 ) -> Result<String, JsValue> {
     coin::calculate_nullifier_hash(
-        nullifier_decimal,
         priv_key_scalar_decimal,
         leaf_index_decimal,
     )
     .map_err(|e| JsValue::from_str(&e))
+}
+
+/// `nkCommit` of the owner of this spend scalar. Decimal field strings in and out.
+#[wasm_bindgen(js_name = "nkCommitDecimal")]
+pub fn nk_commit_decimal(priv_key_scalar_decimal: &str) -> Result<String, JsValue> {
+    nullifier_key::nk_commit_decimal(priv_key_scalar_decimal).map_err(|e| JsValue::from_str(&e))
 }
 
 /// Five-link Poseidon255(3) commitment. Decimal field strings in, `0x` hex out.
@@ -292,6 +300,7 @@ pub fn commitment_chain_hex_js(
     owner_x: &str,
     owner_y: &str,
     owner_mode: &str,
+    nk_commit: &str,
     asset_hi: &str,
     asset_lo: &str,
     application_id: &str,
@@ -303,6 +312,7 @@ pub fn commitment_chain_hex_js(
         owner_x,
         owner_y,
         owner_mode,
+        nk_commit,
         asset_hi,
         asset_lo,
         application_id,
@@ -318,6 +328,7 @@ pub fn commitment_chain_hex_with_accumulator_js(
     owner_x: &str,
     owner_y: &str,
     owner_mode: &str,
+    nk_commit: &str,
     asset_hi: &str,
     asset_lo: &str,
     application_id: &str,
@@ -330,6 +341,7 @@ pub fn commitment_chain_hex_with_accumulator_js(
         owner_x,
         owner_y,
         owner_mode,
+        nk_commit,
         asset_hi,
         asset_lo,
         application_id,
@@ -408,11 +420,14 @@ pub fn derived_escrow_key_js(
         point_x_hex: String,
         #[serde(rename = "pointYHex")]
         point_y_hex: String,
+        #[serde(rename = "nkCommit")]
+        nk_commit: String,
     }
     serde_wasm_bindgen::to_value(&Out {
         scalar_hex: key.scalar_hex,
         point_x_hex: key.point_x_hex,
         point_y_hex: key.point_y_hex,
+        nk_commit: key.nk_commit,
     })
     .map_err(|e| JsValue::from_str(&format!("{e}")))
 }

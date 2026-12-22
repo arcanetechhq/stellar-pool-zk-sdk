@@ -10,6 +10,7 @@ declare module 'privacy-pool-client-sdk/pkg/client_sdk_wasm.js' {
   export function generateCoinWithOwnerPubHex(
     owner_x_hex: string,
     owner_y_hex: string,
+    nk_commit_decimal: string,
     amount_decimal: string,
     asset_hi_decimal: string,
     asset_lo_decimal: string,
@@ -26,6 +27,7 @@ declare module 'privacy-pool-client-sdk/pkg/client_sdk_wasm.js' {
     scalar_hex: string,
     owner_x_hex: string,
     owner_y_hex: string,
+    nk_commit_decimal: string,
     amount_decimal: string,
     asset_hi_decimal: string,
     asset_lo_decimal: string,
@@ -54,10 +56,10 @@ declare module 'privacy-pool-client-sdk/pkg/client_sdk_wasm.js' {
     inputs_json: string,
   ): { proof_hex: string; public_hex: string };
   export function calculateNullifierHash(
-    nullifier_decimal: string,
     priv_key_scalar_decimal: string,
     leaf_index_decimal: string,
   ): string;
+  export function nkCommitDecimal(priv_key_scalar_decimal: string): string;
   export function commitmentChainHex(
     value: string,
     secret: string,
@@ -65,6 +67,7 @@ declare module 'privacy-pool-client-sdk/pkg/client_sdk_wasm.js' {
     owner_x: string,
     owner_y: string,
     owner_mode: string,
+    nk_commit: string,
     asset_hi: string,
     asset_lo: string,
     application_id: string,
@@ -76,6 +79,7 @@ declare module 'privacy-pool-client-sdk/pkg/client_sdk_wasm.js' {
     owner_x: string,
     owner_y: string,
     owner_mode: string,
+    nk_commit: string,
     asset_hi: string,
     asset_lo: string,
     application_id: string,

@@ -88,6 +88,7 @@ export {
   canonicalBabyJubScalarFromInteger,
   reduceDerivedEscrowSpendScalar,
 } from "./domain-separators";
+export { nkCommitFromSpendScalar } from "./nullifier-key";
 export { derivedEscrowKey, sampleDerivedEscrowKey } from "./derived-escrow-key";
 export type { DerivedEscrowKey } from "./derived-escrow-key";
 export {

@@ -130,6 +130,7 @@ const ownerBoundCommitmentHex = wasmModule
     ownerX.toString(10),
     ownerY.toString(10),
     '0',
+    wasmModule.nkCommitDecimal(scalarHexToFrDecimal(recipientScalarHex)),
     '11',
     '12',
     '101',
@@ -180,7 +181,7 @@ const auditPublicKey = [
 ];
 const auditEphemeralScalar = scalarHexToFrDecimal(depositorScalarHex);
 
-const auditPlaintext = Array.from({ length: 12 }, (_unused, index) => String(index + 1));
+const auditPlaintext = Array.from({ length: 13 }, (_unused, index) => String(index + 1));
 const auditEncrypted = await encryptNoteAuditSlot({
   plaintext: auditPlaintext,
   auditPublicKey,
@@ -188,7 +189,7 @@ const auditEncrypted = await encryptNoteAuditSlot({
   slotIndex: 0,
   ecdhShared,
 });
-assert.equal(auditEncrypted.ciphertext.length, 12);
+assert.equal(auditEncrypted.ciphertext.length, 13);
 assert.notEqual(auditEncrypted.tag, '0');
 assert.notEqual(auditEncrypted.ciphertext[0], '1');
 
@@ -205,9 +206,11 @@ const realAuditPlaintext = [
   '701',
   '702',
   '0',
+  '0',
 ];
 const paddingAuditPlaintext = [
   '1',
+  '0',
   '0',
   '0',
   '0',
@@ -251,9 +254,11 @@ const secondRealPlaintext = [
   '711',
   '712',
   '0',
+  '0',
 ];
 const secondPaddingPlaintext = [
   '1',
+  '0',
   '0',
   '0',
   '0',
@@ -292,7 +297,7 @@ for (let left = 0; left < slotPlaintexts.length; left += 1) {
   for (let right = left + 1; right < slotPlaintexts.length; right += 1) {
     const leftSlot = slotPlaintexts[left];
     const rightSlot = slotPlaintexts[right];
-    for (let index = 0; index < 12; index += 1) {
+    for (let index = 0; index < 13; index += 1) {
       const cipherDiff =
         (((BigInt(leftSlot.ciphertext[index]) - BigInt(rightSlot.ciphertext[index])) %
           FR_MODULUS) +

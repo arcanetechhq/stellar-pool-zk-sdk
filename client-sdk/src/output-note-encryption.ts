@@ -8,13 +8,14 @@ import {
   DOM_ENC,
   DOM_AUDIT_TAG,
   DOM_OUTPUT_NOTE_TAG,
+  DOM_PADDING,
 } from "./domain-separators.js";
 import { encodeTransactionCiphertextBlob } from "./ciphertext-blob.js";
 import type { ZkLayoutParams } from "./zk-layout.js";
 import { loadWasm } from "./wasm.js";
 
 export const NOTE_OUTPUT_LEN = 6;
-export const NOTE_AUDIT_LEN = 12;
+export const NOTE_AUDIT_LEN = 13;
 export const STREAM_DOMAIN = 1n;
 export const FR_SIZE = 32;
 
@@ -55,6 +56,8 @@ export type OutputNoteEncryption = {
 };
 
 export type DecryptedOutputNote = OutputNotePlaintext & {
+  /** Seventh limb, `0` for a six-limb note. */
+  accumulator: string;
   commitmentHex: string;
   commitmentMatches: boolean;
 };
@@ -376,7 +379,8 @@ export async function secretFromDepositEphemeralScalarDecimal(
 }
 
 export async function encryptOutputNoteForDeposit(parameters: {
-  deposit: DepositObject;
+  /** `nkCommit` stays out of the ciphertext: the recipient derives it from the spend scalar. */
+  deposit: Omit<DepositObject, "nkCommit">;
   ecdhShared: EcdhSharedKeyFn;
   noteOutputLen?: number;
 }): Promise<OutputNoteEncryption> {
@@ -463,18 +467,23 @@ async function commitmentHexFromPlaintextAndOwnerPub(parameters: {
   plaintext: OutputNotePlaintext;
   ownerPub: readonly [bigint, bigint];
   ownerMode: bigint;
+  recipientScalarHex: string;
+  accumulator: string;
 }): Promise<string> {
   const wasm = await loadWasm();
-  const commitment = wasm.commitmentChainHex(
+  const scalar = bigintFromHex(parameters.recipientScalarHex) & SCALAR_253_MASK;
+  const commitment = wasm.commitmentChainHexWithAccumulator(
     parameters.plaintext.value,
     parameters.plaintext.secret,
     parameters.plaintext.nullifier,
     parameters.ownerPub[0].toString(10),
     parameters.ownerPub[1].toString(10),
     parameters.ownerMode.toString(10),
+    wasm.nkCommitDecimal(scalar.toString(10)) as string,
     parameters.plaintext.assetHi,
     parameters.plaintext.assetLo,
     parameters.plaintext.applicationId,
+    parameters.accumulator,
   ) as string;
   return normalizeHex(commitment);
 }
@@ -501,6 +510,8 @@ export async function commitmentHexFromNoteOpening(input: {
     },
     ownerPub: ownerPubFromRecipientScalar(babyJub, input.recipientScalarHex),
     ownerMode: input.ownerMode ?? ZERO,
+    recipientScalarHex: input.recipientScalarHex,
+    accumulator: "0",
   });
 }
 
@@ -532,10 +543,14 @@ export async function decryptOutputNoteEvent(
     throw new Error("Output note tag verification failed");
   }
   const plaintext = plaintextFromBigints(decrypted);
+  const accumulator = frDecimalFromBigint(decrypted[6] ?? ZERO);
+  // Uses the recipient's own nkCommit: a note that commits to another one is unspendable and fails here.
   const commitmentHex = await commitmentHexFromPlaintextAndOwnerPub({
     plaintext,
     ownerPub: ownerPubFromRecipientScalar(babyJub, input.recipientScalarHex),
     ownerMode: input.ownerMode ?? 0n,
+    recipientScalarHex: input.recipientScalarHex,
+    accumulator,
   });
   const commitmentMatches =
     input.commitmentHashHex === undefined ||
@@ -545,6 +560,7 @@ export async function decryptOutputNoteEvent(
   }
   return {
     ...plaintext,
+    accumulator,
     commitmentHex,
     commitmentMatches,
   };
@@ -690,11 +706,35 @@ export async function decryptNoteAuditSlot(parameters: {
   };
 }
 
-function auditPlaintextForWithdraw(parameters: {
+/** Public `nullifierHashes[index]`: the leaf-bound hash, or the padding hash for a zero-value slot. */
+async function nullifierHashForWithdraw(parameters: {
   poseidon: Poseidon;
   witness: TransactionWitnessInput;
   index: number;
-}): string[] {
+}): Promise<bigint> {
+  const { poseidon, witness, index } = parameters;
+  if (emptyFlagFromValue(witness.withdrawnValues[index] ?? "0") === ONE) {
+    return poseidonHash(poseidon, [
+      DOM_PADDING,
+      bigintFromDecimal(witness.paddingRandoms[index] ?? "0"),
+      BigInt(index),
+    ]);
+  }
+  const wasm = await loadWasm();
+  return BigInt(
+    wasm.calculateNullifierHash(
+      witness.privKeyScalars[index] ?? "0",
+      witness.stateIndex[index] ?? "0",
+    ),
+  );
+}
+
+/** Input slot. Limb 0 is `isEmpty + 2 * leafIndex`, limb 5 is the public nullifier hash. */
+async function auditPlaintextForWithdraw(parameters: {
+  poseidon: Poseidon;
+  witness: TransactionWitnessInput;
+  index: number;
+}): Promise<string[]> {
   const value = parameters.witness.withdrawnValues[parameters.index] ?? "0";
   const ownerPub = parameters.witness.ownerPubs[parameters.index] ?? ["0", "0"];
   const escrowNonce =
@@ -716,22 +756,27 @@ function auditPlaintextForWithdraw(parameters: {
   const stellar = parameters.witness.inputRecipientStellar[
     parameters.index
   ] ?? ["0", "0"];
+  const leafIndex = bigintFromDecimal(
+    parameters.witness.stateIndex[parameters.index] ?? "0",
+  );
   return [
-    frDecimalFromBigint(emptyFlagFromValue(value)),
+    frDecimalFromBigint(emptyFlagFromValue(value) + 2n * leafIndex),
     value,
     asset[0],
     asset[1],
     frDecimalFromBigint(precommitment),
-    parameters.witness.withdrawnNullifiers[parameters.index] ?? "0",
+    frDecimalFromBigint(await nullifierHashForWithdraw(parameters)),
     ownerPub[0],
     ownerPub[1],
     parameters.witness.inputApplicationIds[parameters.index] ?? "0",
     stellar[0],
     stellar[1],
     escrowNonce,
+    parameters.witness.withdrawnAccumulators?.[parameters.index] ?? "0",
   ];
 }
 
+/** Output slot. Limb 0 is `isEmpty`, limb 5 is the sender-chosen note nullifier. */
 async function auditPlaintextForDeposit(parameters: {
   poseidon: Poseidon;
   witness: TransactionWitnessInput;
@@ -775,6 +820,7 @@ async function auditPlaintextForDeposit(parameters: {
     stellar[0],
     stellar[1],
     escrowNonce,
+    parameters.witness.depositedAccumulators?.[parameters.index] ?? "0",
   ];
 }
 
@@ -795,7 +841,7 @@ export async function encryptTransactionCiphertextBlob(parameters: {
   for (let slot = 0; slot < nAuditSlots; slot += 1) {
     const plaintext =
       slot < nIns
-        ? auditPlaintextForWithdraw({
+        ? await auditPlaintextForWithdraw({
             poseidon,
             witness: parameters.witness,
             index: slot,
@@ -816,7 +862,7 @@ export async function encryptTransactionCiphertextBlob(parameters: {
   }
   const outputNoteCiphertexts: string[][] = [];
   for (let index = 0; index < nOuts; index += 1) {
-    const deposit: DepositObject = {
+    const deposit: Omit<DepositObject, "nkCommit"> = {
       value: parameters.witness.depositedValues[index] ?? "0",
       nullifier: parameters.witness.depositedNullifiers[index] ?? "0",
       ephemeralKeyScalar:

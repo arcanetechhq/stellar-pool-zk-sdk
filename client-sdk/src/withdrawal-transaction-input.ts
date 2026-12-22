@@ -2,19 +2,21 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { generateRandomScalarHex32 } from "./ephemeral-key";
 import { decodeStealthAddress } from "./stealth-address";
 import {
+  BABYJUB_SUBGROUP_ORDER,
   canonicalBabyJubScalarFromInteger,
   reduceDerivedEscrowSpendScalar,
 } from "./domain-separators";
 import type { TransactionAuditParams } from "./transaction-audit";
 import { resolveSlotApplicationIds } from "./transaction-audit";
+import { requireNkCommit } from "./nullifier-key";
 import type { WithdrawMerkleWitness } from "./types";
 
-/** Matches `Transaction(20, 2, 2, publicNInputs, publicNOutputs, 4, 12, 6)` in `circuits/main.circom`. */
+/** Matches `Transaction(20, 2, 2, publicNInputs, publicNOutputs, 4, 13, 7)` in `circuits/transaction.circom`. */
 export const TRANSACTION_TREE_DEPTH = 20;
 export const TRANSACTION_N_INS = 2;
 export const TRANSACTION_N_OUTS = 2;
 export const TRANSACTION_N_AUDIT_SLOTS = 4;
-export const NOTE_AUDIT_LEN = 12;
+export const NOTE_AUDIT_LEN = 13;
 export const NOTE_OUTPUT_LEN = 6;
 /** Must match `Transaction(..., publicNInputs, publicNOutputs)` and contract `get_public_slot_config`. */
 export const TRANSACTION_PUBLIC_N_INPUTS = 1;
@@ -25,10 +27,10 @@ export const BN254_SCALAR_MOD =
   21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 
 /**
- * BabyJub ECDH in `circuits/encryption.circom` uses `Num2Bits(253)`; scalars must be < 2^253
- * (matches `libs/cryptography` `scalar_mul_253`).
+ * BabyJub ECDH scalars must be nonzero and below the subgroup order
+ * (`CanonicalBabyScalar` in `circuits/babyjub_subgroup.circom`).
  */
-export const BN254_BABYJUB_SCALAR_MAX_EXCLUSIVE = 1n << 253n;
+export const BN254_BABYJUB_SCALAR_MAX_EXCLUSIVE = BABYJUB_SUBGROUP_ORDER;
 
 export interface WithdrawalProofPublicParams {
   /** Decimal string, circom `stateRoot`. */
@@ -175,6 +177,11 @@ export interface DepositObject {
   applicationId: string;
   /** Recipient public key `[x, y]` as decimal strings. */
   recipientPublicKeys: [string, string];
+  /**
+   * Recipient's decimal `nkCommit`: `nk_commit` of the registry record, or `nkCommit` of a derived
+   * escrow key. The circuit cannot check it. With a wrong value nobody can spend the note.
+   */
+  nkCommit: string;
   /** Seventh plaintext limb. Omitted notes use `0`. */
   accumulator?: string;
   escrowNonce?: string;
@@ -195,6 +202,7 @@ export interface TransactionWitnessInput {
   sweepOutputOwnerPubY: string;
   privKeyScalars: string[];
   ownerPubs: Array<[string, string]>;
+  withdrawnNkCommits: string[];
   paddingRandoms: string[];
   withdrawnValues: string[];
   withdrawnNullifiers: string[];
@@ -209,6 +217,7 @@ export interface TransactionWitnessInput {
   depositedAssets: Array<[string, string]>;
   depositedEphemeralKeyScalars: string[];
   depositedRecipientPublicKeys: Array<[string, string]>;
+  depositedNkCommits: string[];
   depositedEscrowNonces: string[];
   outputRecipientStellar: Array<[string, string]>;
   publicWithdrawnAssets: Array<[string, string]>;
@@ -231,6 +240,8 @@ export interface WasmEcdhPointFns {
     x: string;
     y: string;
   };
+  /** Decimal spend scalar → decimal `nkCommit`. */
+  nkCommitDecimal(privKeyScalar: string): string;
 }
 
 function normalizeHex(hex: string): string {
@@ -253,7 +264,7 @@ export function coordHexToDecimal(hex: string): string {
 
 /**
  * 32-byte big-endian scalar hex → decimal for circom `ephemeralKeyScalar` / ECDH `priv`.
- * Integer must be < 2^253 (not reduced mod r — values ≥ 2^253 are rejected).
+ * Integer must be in (0, l) for the BabyJub subgroup order `l`. It is never reduced: other values are rejected.
  */
 export function scalarHexToFrDecimal(hex: string): string {
   const h = normalizeHex(hex);
@@ -261,9 +272,9 @@ export function scalarHexToFrDecimal(hex: string): string {
     throw new Error("withdrawal-transaction-input: scalar hex too long");
   }
   const v = BigInt(`0x${h.padStart(64, "0").slice(-64)}`);
-  if (v >= BN254_BABYJUB_SCALAR_MAX_EXCLUSIVE) {
+  if (v === 0n || v >= BN254_BABYJUB_SCALAR_MAX_EXCLUSIVE) {
     throw new Error(
-      "depositor ephemeral scalar must be < 2^253 (BabyJub Num2Bits); resample with random-scalar",
+      "BabyJub scalar must be nonzero and below the subgroup order; resample with random-scalar",
     );
   }
   return v.toString(10);
@@ -302,7 +313,7 @@ export function randomFrDecimal(): string {
   return (v % BN254_SCALAR_MOD).toString(10);
 }
 
-/** Random scalar < 2^253 for BabyJub ECDH / `Num2Bits(253)` (uses {@link generateRandomScalarHex32}). */
+/** Random BabyJub scalar in (0, subgroup order) as decimal (uses {@link generateRandomScalarHex32}). */
 export function randomFrDecimal253(): string {
   const hex = generateRandomScalarHex32();
   return BigInt(`0x${normalizeHex(hex)}`).toString(10);
@@ -358,6 +369,7 @@ function dummyDeposit(wasm: WasmEcdhPointFns): DepositObject {
     asset: ["0", "0"],
     applicationId: "0",
     recipientPublicKeys: [coordHexToDecimal(pt.x), coordHexToDecimal(pt.y)],
+    nkCommit: wasm.nkCommitDecimal(scalarHexToFrDecimal(skHex)),
     escrowNonce: "0",
     recipientStellar: ["0", "0"],
   };
@@ -456,6 +468,9 @@ export function buildTransactionWitnessInput(
     sweepOutputOwnerPubY: publicParams.sweepOutputOwnerPubY ?? "0",
     privKeyScalars: withdraws.map((w) => w.privKeyScalar),
     ownerPubs: withdraws.map((w) => w.ownerPub),
+    withdrawnNkCommits: withdraws.map((w) =>
+      wasm.nkCommitDecimal(w.privKeyScalar),
+    ),
     paddingRandoms: withdraws.map((w) => w.paddingRandom),
     withdrawnValues: withdraws.map((w) => w.value),
     withdrawnNullifiers: withdraws.map((w) => w.nullifier),
@@ -470,6 +485,9 @@ export function buildTransactionWitnessInput(
     depositedAssets: deposits.map((d) => d.asset),
     depositedEphemeralKeyScalars: deposits.map((d) => d.ephemeralKeyScalar),
     depositedRecipientPublicKeys: deposits.map((d) => d.recipientPublicKeys),
+    depositedNkCommits: deposits.map((d, index) =>
+      requireNkCommit(d.nkCommit, `deposit slot ${index}`),
+    ),
     depositedEscrowNonces: deposits.map((d) => d.escrowNonce ?? "0"),
     outputRecipientStellar: deposits.map(
       (d) => d.recipientStellar ?? ["0", "0"],
@@ -482,6 +500,13 @@ export function buildTransactionWitnessInput(
     publicDepositedAssets: paddedLegs.publicDepositedAssets,
     publicDeposits: paddedLegs.publicDeposits,
     publicWithdrawals: paddedLegs.publicWithdrawals,
+    publicWithdrawalAccumulators: paddedLegs.publicWithdrawals.map(() => "0"),
+    exitPayload: "0",
+    withdrawnAccumulators: withdraws.map((w) => w.accumulator ?? "0"),
+    depositedAccumulators: deposits.map((d) => d.accumulator ?? "0"),
+    outputInclusionMasks: withdraws.map(
+      (w) => w.inclusionMask ?? Array<string>(nOuts).fill("0"),
+    ),
   };
 }
 

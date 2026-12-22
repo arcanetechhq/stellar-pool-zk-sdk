@@ -11,6 +11,7 @@ export const LEGACY_PUBLIC_INPUT_PREFIX_LEN = 5;
 export const V2_PUBLIC_INPUT_PREFIX_LEN = 7;
 export const NOTE_AUDIT_LEN = 12;
 export const NOTE_OUTPUT_LEN = 6;
+const BINDING_NOTE_AUDIT_LEN = 13;
 const BINDING_NOTE_OUTPUT_LEN = 7;
 
 export type CircuitProfileName = "2x2" | "6x6" | "10x1";
@@ -85,7 +86,7 @@ export function layoutFromCircuitConfig(
     config.publicNInputs,
     config.publicNOutputs,
     config.nIns + config.nOuts,
-    NOTE_AUDIT_LEN,
+    BINDING_NOTE_AUDIT_LEN,
     BINDING_NOTE_OUTPUT_LEN,
   );
 }
@@ -320,7 +321,7 @@ export function standardBindingLayout(): ZkLayoutParams {
     1,
     1,
     4,
-    NOTE_AUDIT_LEN,
+    BINDING_NOTE_AUDIT_LEN,
     BINDING_NOTE_OUTPUT_LEN,
   );
 }
@@ -332,7 +333,7 @@ export function sixBySixBindingLayout(): ZkLayoutParams {
     1,
     1,
     12,
-    NOTE_AUDIT_LEN,
+    BINDING_NOTE_AUDIT_LEN,
     BINDING_NOTE_OUTPUT_LEN,
   );
 }
@@ -344,7 +345,7 @@ export function tenByOneBindingLayout(): ZkLayoutParams {
     0,
     1,
     11,
-    NOTE_AUDIT_LEN,
+    BINDING_NOTE_AUDIT_LEN,
     BINDING_NOTE_OUTPUT_LEN,
   );
 }
