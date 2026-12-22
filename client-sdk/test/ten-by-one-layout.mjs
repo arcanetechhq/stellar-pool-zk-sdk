@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   TEN_BY_ONE_ZK_NONCE,
+  buildTransactionWitnessInput,
   bundledCircuitStem,
   BundledZkCircuit,
   circuitProfileFromName,
@@ -36,5 +37,26 @@ assert.equal(
   hashPublicSignalBytes(signalsA, TEN_BY_ONE_ZK_NONCE),
   hashPublicSignalBytes(signalsB, TEN_BY_ONE_ZK_NONCE),
 );
+
+// As in transaction.circom: public withdrawals are input slots, public deposits are output slots.
+const witness = buildTransactionWitnessInput(
+  { stateRoot: "0", withdrawAddressHi: "0", withdrawAddressLo: "0", privKeyScalar: "1" },
+  {
+    publicWithdrawnAssets: [],
+    publicDepositedAssets: [],
+    publicDeposits: [],
+    publicWithdrawals: [],
+  },
+  [],
+  [],
+  { applicationId: "0", noteAuditPublicKey: ["0", "1"], auditEphemeralScalar: "1" },
+  {
+    ecdhEphemeralPublicKeyFromScalarHex: () => ({ x: "01", y: "02" }),
+    nkCommitDecimal: () => "3",
+  },
+  layout,
+);
+assert.equal(witness.publicWithdrawals.length, 0);
+assert.equal(witness.publicDeposits.length, 1);
 
 console.log("ten-by-one-layout: ok");

@@ -57,22 +57,25 @@ export interface TransactionPublicLegParams {
   publicWithdrawals: string[];
 }
 
-/** All-zero public legs (private-only pool moves). */
+/**
+ * All-zero public legs (private-only pool moves). As in `transaction.circom`, a public withdrawal is
+ * a public *input* slot and a public deposit is a public *output* slot.
+ */
 export function zeroPublicLegs(
   publicNInputs: number = TRANSACTION_PUBLIC_N_INPUTS,
   publicNOutputs: number = TRANSACTION_PUBLIC_N_OUTPUTS,
 ): TransactionPublicLegParams {
   return {
     publicWithdrawnAssets: Array.from(
-      { length: publicNOutputs },
-      () => ["0", "0"] as [string, string],
-    ),
-    publicDepositedAssets: Array.from(
       { length: publicNInputs },
       () => ["0", "0"] as [string, string],
     ),
-    publicDeposits: Array.from({ length: publicNInputs }, () => "0"),
-    publicWithdrawals: Array.from({ length: publicNOutputs }, () => "0"),
+    publicDepositedAssets: Array.from(
+      { length: publicNOutputs },
+      () => ["0", "0"] as [string, string],
+    ),
+    publicDeposits: Array.from({ length: publicNOutputs }, () => "0"),
+    publicWithdrawals: Array.from({ length: publicNInputs }, () => "0"),
   };
 }
 
@@ -117,22 +120,22 @@ export function padPublicLegs(
   return {
     publicWithdrawnAssets: padPairs(
       legs.publicWithdrawnAssets,
-      publicNOutputs,
+      publicNInputs,
       "public withdrawn assets",
     ),
     publicDepositedAssets: padPairs(
       legs.publicDepositedAssets,
-      publicNInputs,
+      publicNOutputs,
       "public deposited assets",
     ),
     publicDeposits: padAmounts(
       legs.publicDeposits,
-      publicNInputs,
+      publicNOutputs,
       "public deposits",
     ),
     publicWithdrawals: padAmounts(
       legs.publicWithdrawals,
-      publicNOutputs,
+      publicNInputs,
       "public withdrawals",
     ),
   };
