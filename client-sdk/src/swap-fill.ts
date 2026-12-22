@@ -3,9 +3,10 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { buildPoseidon } from "circomlibjs";
 import {
-  DOM_SWAP_SESSION_KEYS_V1,
+  DOM_SWAP_CONTEXT_V1,
   DOM_SWAP_FILL_V1,
   DOM_SWAP_OWNER_V1,
+  DOM_SWAP_SESSION_KEYS_V1,
   DOM_SWAP_TERMS_V1,
 } from "./domain-separators";
 import {
@@ -28,8 +29,7 @@ export const SWAP_LEG_MAX_INPUT_NOTES = 2;
 const MAX_AMOUNT_EXCLUSIVE = 1n << 127n;
 const MAX_SESSION_ID_EXCLUSIVE = 1n << 128n;
 const MAX_LEDGER = 0xffff_ffff;
-/** Per-party fee slots. v1 has no fee, and the 2x2 leg has no output slot for a fee note. */
-const NO_FEE = 0n;
+const DISCLOSURE_SHIFT = 1n << 32n;
 
 export type SwapRole = "maker" | "taker";
 
@@ -65,6 +65,12 @@ export interface SwapFill {
   /** The Fill is executable only while the current ledger is below this one. */
   expirationLedger: number;
 }
+
+/** Where and in which negotiation an owner commitment is valid. */
+export type SwapContext = Pick<
+  SwapFill,
+  "networkPassphrase" | "poolContract" | "sessionId"
+>;
 
 /** Everything a pool needs to recompute the Fill ID without learning the terms. */
 export interface SwapFillCommitment {
@@ -155,25 +161,37 @@ function assertDistinctParties({ maker, taker }: SwapFill): void {
   }
 }
 
-function assertSession(fill: SwapFill): void {
-  if (fill.networkPassphrase.length === 0) {
-    throw new Error("swap fill: network passphrase is empty");
-  }
-  if (fill.sessionId <= 0n || fill.sessionId >= MAX_SESSION_ID_EXCLUSIVE) {
+function requireSessionId(sessionId: bigint): bigint {
+  if (sessionId <= 0n || sessionId >= MAX_SESSION_ID_EXCLUSIVE) {
     throw new Error("swap fill: session id is out of range");
   }
-  if (
-    !Number.isInteger(fill.expirationLedger) ||
-    fill.expirationLedger <= 0 ||
-    fill.expirationLedger > MAX_LEDGER
-  ) {
+  return sessionId;
+}
+
+function requireExpiration(ledger: number): bigint {
+  if (!Number.isInteger(ledger) || ledger <= 0 || ledger > MAX_LEDGER) {
     throw new Error("swap fill: expiration ledger is out of range");
   }
+  return BigInt(ledger);
+}
+
+/** The pool derives this value itself, so no caller can move a Fill to another pool or network. */
+function contextHash(poseidon: Poseidon, context: SwapContext): bigint {
+  if (context.networkPassphrase.length === 0) {
+    throw new Error("swap fill: network passphrase is empty");
+  }
+  const network = bytesToHex(
+    sha256(new TextEncoder().encode(context.networkPassphrase)),
+  );
+  return chain(poseidon, DOM_SWAP_CONTEXT_V1, [
+    limbsFromHex32(network),
+    contractLimbs(context.poolContract, "pool"),
+  ]);
 }
 
 function termsPairs({ maker, taker, sessionId, salt }: SwapFill): Limbs[] {
   return [
-    [sessionId, requireNonZeroField(salt, "salt")],
+    [requireSessionId(sessionId), requireNonZeroField(salt, "salt")],
     [
       requireNonZeroField(maker.ownerCommitment, "maker owner commitment"),
       requireNonZeroField(taker.ownerCommitment, "taker owner commitment"),
@@ -184,7 +202,6 @@ function termsPairs({ maker, taker, sessionId, salt }: SwapFill): Limbs[] {
       requireAmount(maker.sellAmount, "maker amount"),
       requireAmount(taker.sellAmount, "taker amount"),
     ],
-    [NO_FEE, NO_FEE],
   ];
 }
 
@@ -201,15 +218,18 @@ export function randomSwapSessionId(): bigint {
 }
 
 /**
- * Salted commitment to a private owner key in one role. A fresh salt per swap keeps
- * two swaps by one owner unlinkable; the role stops a commitment moving to the other side.
+ * Salted commitment to a private owner key for one network, pool, session and role.
+ * A fresh salt per swap keeps two swaps by one owner unlinkable.
  */
 export async function swapOwnerCommitment(
+  context: SwapContext,
   owner: SwapOwnerPublicKey,
   role: SwapRole,
   salt: bigint,
 ): Promise<bigint> {
-  return chain(await loadPoseidon(), DOM_SWAP_OWNER_V1, [
+  const poseidon = await loadPoseidon();
+  return chain(poseidon, DOM_SWAP_OWNER_V1, [
+    [contextHash(poseidon, context), requireSessionId(context.sessionId)],
     [
       requireNonZeroField(owner.x, "owner x"),
       requireNonZeroField(owner.y, "owner y"),
@@ -222,16 +242,15 @@ export async function swapOwnerCommitment(
  * Validates the Fill and derives its public ID.
  *
  * Private terms sit under a salted inner commitment. Network, pool, expiry, disclosure
- * and both session keys sit in the outer link, so a pool can supply the first two itself
+ * and both session keys sit in the outer links, so a pool can supply the first two itself
  * and check expiry, consent and cancellation without seeing an asset, amount or owner.
  */
 export async function commitSwapFill(fill: SwapFill): Promise<SwapFillCommitment> {
   assertDistinctParties(fill);
-  assertSession(fill);
   const { maker, taker } = fill;
   const makerSessionKey = sessionKeyLimbs(maker.sessionPublicKeyHex);
   const takerSessionKey = sessionKeyLimbs(taker.sessionPublicKeyHex);
-  const pool = contractLimbs(fill.poolContract, "pool");
+  const expiration = requireExpiration(fill.expirationLedger);
   const terms = termsPairs(fill);
 
   const poseidon = await loadPoseidon();
@@ -241,14 +260,9 @@ export async function commitSwapFill(fill: SwapFill): Promise<SwapFillCommitment
   ]);
   const disclosurePolicy =
     (maker.disclosesIdentity ? 1n : 0n) | (taker.disclosesIdentity ? 2n : 0n);
-  const network = bytesToHex(
-    sha256(new TextEncoder().encode(fill.networkPassphrase)),
-  );
   const fillId = chain(poseidon, DOM_SWAP_FILL_V1, [
-    limbsFromHex32(network),
-    pool,
-    [BigInt(fill.expirationLedger), disclosurePolicy],
-    [sessionKeysCommitment, termsCommitment],
+    [contextHash(poseidon, fill), termsCommitment],
+    [expiration + DISCLOSURE_SHIFT * disclosurePolicy, sessionKeysCommitment],
   ]);
   return { fillId, termsCommitment, sessionKeysCommitment, disclosurePolicy };
 }
@@ -260,7 +274,7 @@ export async function assertSwapFillOwner(
   owner: SwapOwnerPublicKey,
   salt: bigint,
 ): Promise<void> {
-  const expected = await swapOwnerCommitment(owner, role, salt);
+  const expected = await swapOwnerCommitment(fill, owner, role, salt);
   if (fill[role].ownerCommitment !== expected) {
     throw new Error("swap fill: owner commitment does not open to this wallet");
   }

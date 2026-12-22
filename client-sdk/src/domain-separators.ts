@@ -13,6 +13,8 @@ export const DOM_SPEND_AUTH_V3 = 1347696179n;
 export const DOM_SPEND_INTENT_V3 = 1346787891n;
 /** "PSF1" */
 export const DOM_SWAP_FILL_V1 = 1347634737n;
+/** "PSC1" */
+export const DOM_SWAP_CONTEXT_V1 = 1347633969n;
 /** "PST1" */
 export const DOM_SWAP_TERMS_V1 = 1347638321n;
 /** "PSO1" */

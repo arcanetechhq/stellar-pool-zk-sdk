@@ -252,6 +252,7 @@ export {
   SWAP_LEG_MAX_INPUT_NOTES,
 } from "./swap-fill";
 export type {
+  SwapContext,
   SwapFill,
   SwapFillCommitment,
   SwapFillParty,

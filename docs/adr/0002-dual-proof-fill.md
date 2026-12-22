@@ -6,7 +6,7 @@ status: proposed
 
 Each participant proves only their own leg, on their own device. Both proofs expose the same public **Fill ID**, and the pool settles both legs or neither. This replaces the single combined proof of ADR 0001 on `feat/swap`, in which the seller hands note openings to the sender.
 
-This record covers the Fill encoding in `client-sdk/src/swap-fill.ts`. It is a proposal until the swap-leg circuit and the pool reproduce the known-answer vector in `client-sdk/test/swap-fill.mjs`. It was written without the contracts repository or the source of the November 5 two-proof PoC. Statements about the PoC below come from its testnet transaction and deployed contract.
+This record covers the Fill encoding in `client-sdk/src/swap-fill.ts`. The swap-leg circuit in the contracts repository (`circuits/swap_leg.circom`) reproduces the known-answer vector in `client-sdk/test/swap-fill.mjs`. Statements about the November 5 PoC come from its testnet transaction and deployed contract, because its source was not available.
 
 ## Encoding
 
@@ -14,16 +14,17 @@ This record covers the Fill encoding in `client-sdk/src/swap-fill.ts`. It is a p
 
 | Value | Definition |
 | --- | --- |
-| owner commitment | `chain("PSO1", [ownerX, ownerY], [role, ownerSalt])`, role 1 = maker, 2 = taker |
-| terms | `chain("PST1", [sessionId, salt], [makerOwner, takerOwner], makerAsset, takerAsset, [makerAmount, takerAmount], [0, 0])` |
+| context | `chain("PSC1", sha256(networkPassphrase), pool)` |
+| owner commitment | `chain("PSO1", [context, sessionId], [ownerX, ownerY], [role, ownerSalt])`, role 1 = maker, 2 = taker |
+| terms | `chain("PST1", [sessionId, salt], [makerOwner, takerOwner], makerAsset, takerAsset, [makerAmount, takerAmount])` |
 | session keys | `chain("PSK1", [P2(makerSessionKey), P2(takerSessionKey)])` |
-| Fill ID | `chain("PSF1", sha256(networkPassphrase), pool, [expirationLedger, disclosure], [sessionKeys, terms])` |
+| Fill ID | `chain("PSF1", [context, terms], [expirationLedger + 2^32 * disclosure, sessionKeys])` |
 
-- Terms are salted because amounts and assets are guessable. The outer link is not secret.
-- The pool should supply the network and its own address when it recomputes the Fill ID. The domain check then does not depend on a caller.
+- Terms are salted because amounts and assets are guessable. The outer links are not secret.
+- The pool supplies the context itself when it recomputes the Fill ID. The domain check then does not depend on a caller.
 - The pool can enforce expiry and check consent and cancellation signatures without learning the terms. The maker's session key is the only cancellation authority in version 1, as in the PoC.
-- The role is inside the owner commitment, so a commitment cannot be moved to the other side.
-- The pair `[0, 0]` is each party's fee. Version 1 has none: a 2x2 leg uses both outputs for the received note and the change.
+- The owner commitment is bound to one network, pool, session and role, so it cannot be moved to another swap or to the other side.
+- Version 1 has no fee. A 2x2 leg uses both outputs for the received note and the change. A fee needs a new version of the terms domain.
 - Values at or above the field modulus are rejected. Otherwise two different encodings could share one Fill ID.
 
 ## What the PoC already does
@@ -37,7 +38,7 @@ Source: testnet transaction `90267682ff5180ed36673485dfedfcb99157ff88aad1de23164
 | Cancellation | `cancel_swap(maker_key, expires, signature)`, which does not take the intent | the maker's key, keyed on the Fill ID |
 | Verification key | its own `configure_swap` slot, documented as never accepted by `transact` | unchanged |
 
-Each leg submits 21 public signals. The stored verification key has 28 IC points, so it expects 27, and the contract must supply the other 6. Which values those are, and in what order, needs `swap.rs`.
+Each leg submits 21 public signals. The stored verification key has 28 IC points, so it expects 27, and the contract must supply the other 6. The 21 match the `transact` layout for a 1x2 shape with no public slots: 14 outputs, the state root and six zero fields.
 
 Measured cost, against the testnet limits read on 2026-12-22:
 

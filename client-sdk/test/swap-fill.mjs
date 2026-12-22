@@ -18,43 +18,54 @@ const units = (amount) => BigInt(amount) * 10_000_000n;
 
 const USDC = contract(1);
 const EURC = contract(2);
-const ALICE = { x: 11n, y: 12n };
-const BOB = { x: 21n, y: 22n };
+// BabyJubJub keys of spend scalars 11 and 7, and Ed25519 keys of seeds a1.. and b2..: the same
+// trade is proved by the swap-leg circuit tests and settled by the pool tests.
+const ALICE = {
+  x: 21605515851820432880964235241069234202284600780825340516808373216881770219365n,
+  y: 18856460861531942120859708048677603751294231190189224157283439874962410808705n,
+};
+const BOB = {
+  x: 20092560661213339045022877747484245238324772779820628739268223482659246842641n,
+  y: 12112450042127193446189577552007703839818242727902437791835414514847797088033n,
+};
+const context = {
+  networkPassphrase: 'Test SDF Network ; September 2015',
+  poolContract: contract(9),
+  sessionId: 7n,
+};
 const ALICE_SALT = 1001n;
 const BOB_SALT = 1002n;
 
 // Reference trade: Alice sells 100 USDC for Bob's 90 EURC.
 const fill = {
-  networkPassphrase: 'Test SDF Network ; September 2015',
-  poolContract: contract(9),
+  ...context,
   maker: {
-    ownerCommitment: await swapOwnerCommitment(ALICE, 'maker', ALICE_SALT),
+    ownerCommitment: await swapOwnerCommitment(context, ALICE, 'maker', ALICE_SALT),
     sellAsset: USDC,
     sellAmount: units(100),
-    sessionPublicKeyHex: 'a1'.repeat(32),
+    sessionPublicKeyHex: 'bc7cbcb5636375fa1d82434d466724d92377f53b980695dd49d26d0ce12205a5',
     disclosesIdentity: false,
   },
   taker: {
-    ownerCommitment: await swapOwnerCommitment(BOB, 'taker', BOB_SALT),
+    ownerCommitment: await swapOwnerCommitment(context, BOB, 'taker', BOB_SALT),
     sellAsset: EURC,
     sellAmount: units(90),
-    sessionPublicKeyHex: 'b2'.repeat(32),
+    sessionPublicKeyHex: '55154f42065ea5a1bea05463826be2684eb92df92c100027aabaae57ca554207',
     disclosesIdentity: false,
   },
-  sessionId: 7n,
   salt: 1003n,
   expirationLedger: 1_000_000,
 };
 const withParty = (role, change) => ({ ...fill, [role]: { ...fill[role], ...change } });
 
 const committed = await commitSwapFill(fill);
-// Known-answer vector for the circuit and contract implementations.
-assert.equal(fill.maker.ownerCommitment, 21648130059399824170565874183893551265968183360237845524605666684325934668799n);
-assert.equal(fill.taker.ownerCommitment, 16382460237111549898274290355237507558453350818356004379889896999895970094466n);
+// Known-answer vector shared with the circuit and pool tests in the contracts repository.
+assert.equal(fill.maker.ownerCommitment, 1956433383060311992062412694034461868085524954795356726991790773983918702963n);
+assert.equal(fill.taker.ownerCommitment, 13277987794864061293026516892916340255418398324570994022277911059983391268429n);
 assert.deepEqual(committed, {
-  fillId: 6036219335798626747217530324827015466647803138669326243062575725884059133031n,
-  termsCommitment: 14586435467251730938879537494440112222439363614329943546512311308014235999843n,
-  sessionKeysCommitment: 7406865684689828989759984592965711560586482747165534445619238269050067412044n,
+  fillId: 17413737173362244353751241094170640918748899123545942497115197617078734096965n,
+  termsCommitment: 946199660986830518975082943034385620916666436484673643644642471015707752924n,
+  sessionKeysCommitment: 6212953247714732807272385553547424262746531131797221232529699849977556022041n,
   disclosurePolicy: 0n,
 });
 assert.deepEqual(await commitSwapFill(structuredClone(fill)), committed, 'reproofs share one Fill ID');
@@ -63,8 +74,8 @@ assert.deepEqual(await commitSwapFill(structuredClone(fill)), committed, 'reproo
 const variants = {
   network: { ...fill, networkPassphrase: 'Public Global Stellar Network ; September 2015' },
   pool: { ...fill, poolContract: contract(8) },
-  makerOwner: withParty('maker', { ownerCommitment: await swapOwnerCommitment(ALICE, 'maker', 5n) }),
-  takerOwner: withParty('taker', { ownerCommitment: await swapOwnerCommitment(BOB, 'taker', 5n) }),
+  makerOwner: withParty('maker', { ownerCommitment: await swapOwnerCommitment(context, ALICE, 'maker', 5n) }),
+  takerOwner: withParty('taker', { ownerCommitment: await swapOwnerCommitment(context, BOB, 'taker', 5n) }),
   makerAsset: withParty('maker', { sellAsset: contract(3) }),
   takerAsset: withParty('taker', { sellAsset: contract(3) }),
   makerAmount: withParty('maker', { sellAmount: units(100) + 1n }),
@@ -92,6 +103,11 @@ const doesNotOpen = /does not open to this wallet/;
 await assert.rejects(assertSwapFillOwner(fill, 'maker', ALICE, BOB_SALT), doesNotOpen);
 await assert.rejects(assertSwapFillOwner(fill, 'maker', BOB, ALICE_SALT), doesNotOpen);
 await assert.rejects(assertSwapFillOwner(fill, 'taker', ALICE, ALICE_SALT), doesNotOpen);
+
+// The commitment itself is bound to one network, pool and session.
+for (const moved of [{ networkPassphrase: 'other' }, { poolContract: contract(8) }, { sessionId: 8n }]) {
+  await assert.rejects(assertSwapFillOwner({ ...fill, ...moved }, 'maker', ALICE, ALICE_SALT), doesNotOpen);
+}
 
 // Malformed and non-canonical terms never get a Fill ID.
 const invalid = {
