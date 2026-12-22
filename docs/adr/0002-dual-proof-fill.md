@@ -22,7 +22,7 @@ This record covers the Fill encoding in `client-sdk/src/swap-fill.ts`. The swap-
 
 - Terms are salted because amounts and assets are guessable. The outer links are not secret.
 - The pool supplies the context itself when it recomputes the Fill ID. The domain check then does not depend on a caller.
-- The pool can enforce expiry and check consent and cancellation signatures without learning the terms. The maker's session key is the only cancellation authority in version 1, as in the PoC.
+- The pool can enforce expiry and check consent and cancellation signatures without learning the terms. Either party's session key can cancel an unsettled Fill. In the PoC only the maker's key could.
 - The owner commitment is bound to one network, pool, session and role, so it cannot be moved to another swap or to the other side.
 - Version 1 has no fee. A 2x2 leg uses both outputs for the received note and the change. A fee needs a new version of the terms domain.
 - Values at or above the field modulus are rejected. Otherwise two different encodings could share one Fill ID.
@@ -34,10 +34,12 @@ This record covers the Fill encoding in `client-sdk/src/swap-fill.ts`. The swap-
 | Message | Signed by | Bytes after the Fill ID |
 | --- | --- | --- |
 | `ArcanePrivateSwapConsent/v1` | the participant's session key | role byte, own package hash |
-| `ArcanePrivateSwapCancel/v1` | the maker's session key | none |
-| `ArcanePrivateSwapSettlement/v1` | KYT, through its `sha256` as the passage ID | relayer address XDR, maker package hash, taker package hash |
+| `ArcanePrivateSwapCancel/v1` | the session key of the party that cancels | none |
+| `ArcanePrivateSwapPassage/v1` | KYT, once per leg, through its `sha256` as the passage ID | relayer address XDR, role byte, package hash of that leg |
 
-A package hash is `sha256(sha256(proof), sha256(signals), sha256(ciphertext))`. The KYT registry needs no change: it already authorizes any 32-byte passage ID.
+A package hash is `sha256(sha256(proof), sha256(signals), sha256(ciphertext))`. A settlement needs two KYT approvals, one per leg. The role byte keeps an approval for one leg from serving the other. The KYT registry needs no change: it already authorizes any 32-byte passage ID.
+
+`cancel_swap` also takes the role number of the signer (`swapRoleNumber`: 1 for the maker, 2 for the taker), because the pool has to know which session key to check. The signed bytes do not include it: the signature must verify under that role's key.
 
 ## What the PoC already does
 
@@ -47,7 +49,7 @@ Source: testnet transaction `90267682ff5180ed36673485dfedfcb99157ff88aad1de23164
 | --- | --- | --- |
 | Terms hash | `order.intent`, 32 bytes, passed in by the caller | the pool recomputes the Fill ID from `terms` and its own network and address |
 | Consent | one Ed25519 signature per leg, under `maker_key` and `taker_key` | the same keys, bound inside the Fill ID |
-| Cancellation | `cancel_swap(maker_key, expires, signature)`, which does not take the intent | the maker's key, keyed on the Fill ID |
+| Cancellation | `cancel_swap(maker_key, expires, signature)`, which does not take the intent | either party's key, keyed on the Fill ID |
 | Verification key | its own `configure_swap` slot, documented as never accepted by `transact` | unchanged |
 
 Each leg submits 21 public signals. The stored verification key has 28 IC points, so it expects 27, and the contract must supply the other 6. The 21 match the `transact` layout for a 1x2 shape with no public slots: 14 outputs, the state root and six zero fields.
@@ -62,7 +64,7 @@ Measured cost, against the testnet limits read on 2026-12-22:
 
 At this cost one ledger holds at most two swaps.
 
-The port to the pending contracts line (`contract/pool/src/private_swap`) measures 150,025,657 instructions and 3,724 write bytes for the reference trade. That is a local simulation of the built wasm with a test key and eight leaves in the tree, not a network transaction. At that cost three swaps fit into one ledger's instruction limit. The pool wasm grows from 103,038 to 112,998 bytes, against a limit of 131,072.
+The port to the pending contracts line (`contract/pool/src/private_swap`) measures 148,243,902 instructions and 3,920 write bytes for the reference trade. That is a local simulation of the built wasm with a test key and four leaves in the tree before the swap, not a network transaction. At that cost three swaps fit into one ledger's instruction limit. The pool wasm grows from 90,309 to 99,199 bytes, against a limit of 131,072.
 
 ## What the circuit and pool must enforce
 
@@ -72,7 +74,7 @@ The SDK checks help an honest wallet. They are not a security boundary. The foll
 2. The pool requires one maker proof and one taker proof with the same Fill ID, and rejects any nullifier repeated across the two.
 3. The pool records the Fill ID as used on settlement or cancellation, whichever comes first. A reproof has the same ID, so it cannot settle twice.
 4. Swap verification keys stay apart from the `transact` configs, as in the PoC, so a single leg cannot be submitted as an ordinary transaction.
-5. The KYT authorization covers both proofs, both ciphertexts, the Fill ID and the expiry, and names both audit-slot owners as screened.
+5. Each leg has its own KYT approval, which covers that leg's proof, signals and ciphertext, its role, the Fill ID and the relayer. Settlement needs both. KYT screens the audit-slot owners of the leg it approves.
 
 ## Known privacy limit
 

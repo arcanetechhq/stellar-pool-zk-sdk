@@ -249,6 +249,7 @@ export {
   randomSwapSalt,
   randomSwapSessionId,
   swapOwnerCommitment,
+  swapRoleNumber,
   SWAP_LEG_MAX_INPUT_NOTES,
 } from "./swap-fill";
 export type {
@@ -264,10 +265,10 @@ export {
   swapCancelMessage,
   swapConsentMessage,
   swapPackageHash,
-  swapSettlementId,
+  swapPassageId,
 } from "./swap-settlement";
 export type {
   SwapDomain,
   SwapLegPackage,
-  SwapSettlement,
+  SwapPassage,
 } from "./swap-settlement";

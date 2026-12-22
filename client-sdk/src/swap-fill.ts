@@ -47,7 +47,7 @@ export interface SwapFillParty {
   sellAmount: bigint;
   /**
    * One-time Ed25519 public key (64 hex chars) that consents to this party's leg.
-   * In v1 the maker's key is also the only cancellation authority.
+   * Either party's key can also cancel the Fill before it settles.
    */
   sessionPublicKeyHex: string;
   /** Whether this party consented to disclose a verified identity to the counterparty. */
@@ -145,8 +145,16 @@ function sessionKeyLimbs(hex: string): Limbs {
   return limbsFromHex32(hex);
 }
 
-function roleField(role: SwapRole): bigint {
-  return role === "maker" ? 1n : 2n;
+/** The role number used in both proofs, the signed messages and `cancel_swap`. */
+export function swapRoleNumber(role: SwapRole): 1 | 2 {
+  switch (role) {
+    case "maker":
+      return 1;
+    case "taker":
+      return 2;
+    default:
+      throw new Error("swap role must be maker or taker");
+  }
 }
 
 function assertDistinctParties({ maker, taker }: SwapFill): void {
@@ -234,7 +242,7 @@ export async function swapOwnerCommitment(
       requireNonZeroField(owner.x, "owner x"),
       requireNonZeroField(owner.y, "owner y"),
     ],
-    [roleField(role), requireNonZeroField(salt, "owner salt")],
+    [BigInt(swapRoleNumber(role)), requireNonZeroField(salt, "owner salt")],
   ]);
 }
 
