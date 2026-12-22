@@ -260,3 +260,14 @@ export type {
   SwapOwnerPublicKey,
   SwapRole,
 } from "./swap-fill";
+export {
+  swapCancelMessage,
+  swapConsentMessage,
+  swapPackageHash,
+  swapSettlementId,
+} from "./swap-settlement";
+export type {
+  SwapDomain,
+  SwapLegPackage,
+  SwapSettlement,
+} from "./swap-settlement";

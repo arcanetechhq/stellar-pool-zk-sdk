@@ -27,6 +27,18 @@ This record covers the Fill encoding in `client-sdk/src/swap-fill.ts`. The swap-
 - Version 1 has no fee. A 2x2 leg uses both outputs for the received note and the change. A fee needs a new version of the terms domain.
 - Values at or above the field modulus are rejected. Otherwise two different encodings could share one Fill ID.
 
+## Signed messages
+
+`client-sdk/src/swap-settlement.ts` and the pool build the same bytes. The known-answer vector is in `client-sdk/test/swap-settlement.mjs`. Every message starts with its own ASCII domain, then `sha256(networkPassphrase)`, the 32-byte pool ID and the Fill ID.
+
+| Message | Signed by | Bytes after the Fill ID |
+| --- | --- | --- |
+| `ArcanePrivateSwapConsent/v1` | the participant's session key | role byte, own package hash |
+| `ArcanePrivateSwapCancel/v1` | the maker's session key | none |
+| `ArcanePrivateSwapSettlement/v1` | KYT, through its `sha256` as the passage ID | relayer address XDR, maker package hash, taker package hash |
+
+A package hash is `sha256(sha256(proof), sha256(signals), sha256(ciphertext))`. The KYT registry needs no change: it already authorizes any 32-byte passage ID.
+
 ## What the PoC already does
 
 Source: testnet transaction `90267682ff5180ed36673485dfedfcb99157ff88aad1de23164992b9b0a5669d` and contract `CALT5HRUSTEUI2TGLIE6WSMDQFSFV7BFOI74CN5ZYHJ3RPKLSHNRCATX`.
@@ -48,7 +60,9 @@ Measured cost, against the testnet limits read on 2026-12-22:
 | Envelope bytes | 14,072 | 132,096 | 864,000 |
 | Write bytes (declared) | 3,588 | 132,096 | 297,000 |
 
-At this cost one ledger holds at most two swaps. The PoC predates the pending audit fixes, so the port has to be measured again.
+At this cost one ledger holds at most two swaps.
+
+The port to the pending contracts line (`contract/pool/src/private_swap`) measures 150,025,657 instructions and 3,724 write bytes for the reference trade. That is a local simulation of the built wasm with a test key and eight leaves in the tree, not a network transaction. At that cost three swaps fit into one ledger's instruction limit. The pool wasm grows from 103,038 to 112,998 bytes, against a limit of 131,072.
 
 ## What the circuit and pool must enforce
 
