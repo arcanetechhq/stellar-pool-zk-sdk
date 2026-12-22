@@ -67,6 +67,12 @@ import {
   type ZkLayoutParams,
 } from "./zk-layout";
 import { encryptTransactionCiphertextBlob } from "./output-note-encryption";
+import {
+  buildSwapLegWitness,
+  swapLegSignals,
+  type SwapLegInput,
+  type SwapLegProof,
+} from "./swap-leg";
 
 /** Stroops amount as a decimal field string. Reject JS `number` so 18-decimal values cannot silently narrow. */
 function coinValueDecimal(amount: unknown): string {
@@ -560,34 +566,7 @@ export class PrivacyPoolSDK {
         { nIns, nOuts, publicNInputs, publicNOutputs },
       ),
     );
-    const artifacts = this.circuitArtifacts;
-    if (!artifacts) {
-      throw new Error("PrivacyPoolSDK circuit artifacts are not loaded");
-    }
-    const groth16Pool =
-      this.groth16Pool ?? createGroth16Pool(this.options.wasmBinary);
-    this.groth16Pool = groth16Pool;
-    const pendingBases = this.basesExport;
-    if (!this.msmBases && pendingBases) {
-      this.msmBases = await measureStage("exportBases", () => pendingBases);
-    }
-    const proved = await measureStage("groth16", async () => {
-      const result = await proveGroth16Parallel({
-        wasm: this.wasm,
-        pool: groth16Pool,
-        host: this.proverHost,
-        graph: artifacts.graph,
-        provingKey: artifacts.provingKey,
-        r1cs: artifacts.r1cs,
-        inputsJson: JSON.stringify(witnessInput),
-        cachedBases: this.msmBases,
-      });
-      this.msmBases = result.bases;
-      return {
-        proof_hex: result.proof_hex,
-        public_hex: result.public_hex,
-      };
-    });
+    const proved = await this.proveWitness(witnessInput);
     const encrypted = await measureStage("encrypt", () =>
       encryptTransactionCiphertextBlob({
         witness: witnessInput,
@@ -601,6 +580,89 @@ export class PrivacyPoolSDK {
       public_hex: proved.public_hex,
       ciphertext_hex: encrypted.ciphertextHex,
       output_note_ephemeral_scalars: witnessInput.depositedEphemeralKeyScalars,
+    };
+  }
+
+  /** Decimal `nkCommit` that the owner of this decimal spend scalar registers. */
+  nullifierKeyCommitmentFromSpendScalarDecimal(
+    spendScalarDecimal: string,
+  ): string {
+    return this.wasm.nkCommitDecimal(spendScalarDecimal);
+  }
+
+  /** Signature for the registry's `register_private_address`. All values are 32-byte hex. */
+  signPrivateAddressRegistration(input: {
+    spendScalarHex: string;
+    nonceHex: string;
+    ownerPayloadHex: string;
+    registryPayloadHex: string;
+  }): { r8X: string; r8Y: string; s: string } {
+    return this.wasm.signPrivateAddressRegistration(
+      input.spendScalarHex,
+      input.nonceHex,
+      input.ownerPayloadHex,
+      input.registryPayloadHex,
+    );
+  }
+
+  /** Groth16 over the loaded circuit: circom input in, Soroban hex out. */
+  private async proveWitness(
+    witness: object,
+  ): Promise<{ proof_hex: string; public_hex: string }> {
+    const artifacts = this.circuitArtifacts;
+    if (!artifacts) {
+      throw new Error("PrivacyPoolSDK circuit artifacts are not loaded");
+    }
+    const groth16Pool =
+      this.groth16Pool ?? createGroth16Pool(this.options.wasmBinary);
+    this.groth16Pool = groth16Pool;
+    const pendingBases = this.basesExport;
+    if (!this.msmBases && pendingBases) {
+      this.msmBases = await measureStage("exportBases", () => pendingBases);
+    }
+    return measureStage("groth16", async () => {
+      const result = await proveGroth16Parallel({
+        wasm: this.wasm,
+        pool: groth16Pool,
+        host: this.proverHost,
+        graph: artifacts.graph,
+        provingKey: artifacts.provingKey,
+        r1cs: artifacts.r1cs,
+        inputsJson: JSON.stringify(witness),
+        cachedBases: this.msmBases,
+      });
+      this.msmBases = result.bases;
+      return {
+        proof_hex: result.proof_hex,
+        public_hex: result.public_hex,
+      };
+    });
+  }
+
+  /**
+   * Proves one participant's half of a private swap. The SDK must be initialized with
+   * {@link SWAP_LEG_ZK_CIRCUITS}. The result is the package that both parties send to the relay.
+   */
+  async proveSwapLeg(input: SwapLegInput): Promise<SwapLegProof> {
+    const { circuit, notes } = await buildSwapLegWitness(input, {
+      ecdhEphemeralPublicKeyFromScalarHex: (h) =>
+        this.wasm.ecdhEphemeralPublicKeyFromScalarHex(h),
+      nkCommitDecimal: (scalar) => this.wasm.nkCommitDecimal(scalar),
+    });
+    const proved = await this.proveWitness(circuit);
+    const encrypted = await encryptTransactionCiphertextBlob({
+      witness: notes,
+      layout: this.layout,
+      ecdhShared: (priv, pubX, pubY) =>
+        this.wasm.ecdhSharedKey(priv, pubX, pubY),
+    });
+    return {
+      leg: {
+        proof: Buffer.from(proved.proof_hex, "hex"),
+        signals: swapLegSignals(proved.public_hex, circuit.fillId),
+        ciphertext: Buffer.from(encrypted.ciphertextHex, "hex"),
+      },
+      fillId: BigInt(circuit.fillId),
     };
   }
 

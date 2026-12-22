@@ -23,6 +23,7 @@ export enum BundledZkCircuit {
   TwoByTwoDelegated = "2x2_delegated",
   SixBySixDelegated = "6x6_delegated",
   TenByOneDelegated = "10x1_delegated",
+  SwapLeg = "swap_leg",
 }
 
 export interface ZkCircuitLayoutFields {
@@ -116,6 +117,8 @@ export function bundledCircuitStem(circuit: BundledZkCircuit): string {
       return "main_6x6_delegated";
     case BundledZkCircuit.TenByOneDelegated:
       return "main_10x1_delegated";
+    case BundledZkCircuit.SwapLeg:
+      return "main_swap";
     default:
       return "main";
   }

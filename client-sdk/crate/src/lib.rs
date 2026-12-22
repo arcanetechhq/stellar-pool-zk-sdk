@@ -291,6 +291,39 @@ pub fn nk_commit_decimal(priv_key_scalar_decimal: &str) -> Result<String, JsValu
     nullifier_key::nk_commit_decimal(priv_key_scalar_decimal).map_err(|e| JsValue::from_str(&e))
 }
 
+/// Proof of knowledge of the spend scalar that `register_private_address` asks for. It holds for one
+/// owner and one registry (32-byte payloads). `nonce_hex` must be a fresh random scalar.
+#[wasm_bindgen(js_name = "signPrivateAddressRegistration")]
+pub fn sign_private_address_registration_js(
+    spend_scalar_hex: &str,
+    nonce_hex: &str,
+    owner_payload_hex: &str,
+    registry_payload_hex: &str,
+) -> Result<JsValue, JsValue> {
+    #[derive(serde::Serialize)]
+    struct Out {
+        #[serde(rename = "r8X")]
+        r8_x: String,
+        #[serde(rename = "r8Y")]
+        r8_y: String,
+        s: String,
+    }
+    let parse = |hex: &str| stealth::parse_scalar_hex(hex).map_err(|e| JsValue::from_str(&e));
+    let (signature, _, _) = cryptography::sign_registration(
+        &parse(spend_scalar_hex)?,
+        &parse(nonce_hex)?,
+        &parse(owner_payload_hex)?,
+        &parse(registry_payload_hex)?,
+    )
+    .map_err(|e| JsValue::from_str(&format!("registration signature: {e:?}")))?;
+    serde_wasm_bindgen::to_value(&Out {
+        r8_x: hex::encode(signature.r8_x),
+        r8_y: hex::encode(signature.r8_y),
+        s: hex::encode(signature.s),
+    })
+    .map_err(|e| JsValue::from_str(&format!("{e}")))
+}
+
 /// Five-link Poseidon255(3) commitment. Decimal field strings in, `0x` hex out.
 #[wasm_bindgen(js_name = "commitmentChainHex")]
 pub fn commitment_chain_hex_js(

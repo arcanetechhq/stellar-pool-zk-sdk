@@ -76,6 +76,7 @@ pub struct CoinData {
     pub asset_hi: String,
     pub asset_lo: String,
     /// Decimal Fr `nkCommit` of the owner.
+    #[serde(default)]
     pub nk_commit: String,
     #[serde(default = "default_application_id")]
     pub application_id: String,

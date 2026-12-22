@@ -661,10 +661,11 @@ export async function decryptNoteAuditSlot(parameters: {
   auditPublicKey: readonly [string, string];
   auditEphemeralScalar: string;
   ciphertext: readonly string[];
-  tag: string;
+  /** Omit when the tag is not known yet, then compare the returned one. */
+  tag?: string;
   slotIndex: number;
   ecdhShared: EcdhSharedKeyFn;
-}): Promise<{ plaintext: string[] }> {
+}): Promise<{ plaintext: string[]; tag: string }> {
   if (parameters.ciphertext.length !== NOTE_AUDIT_LEN) {
     throw new Error(
       `decryptNoteAuditSlot: expected ${String(NOTE_AUDIT_LEN)} limbs`,
@@ -698,11 +699,15 @@ export async function decryptNoteAuditSlot(parameters: {
     nonce,
     message: decrypted,
   });
-  if (expectedTag !== bigintFromHex(parameters.tag)) {
+  if (
+    parameters.tag !== undefined &&
+    expectedTag !== bigintFromHex(parameters.tag)
+  ) {
     throw new Error("Audit slot tag verification failed");
   }
   return {
     plaintext: decrypted.map((field) => frDecimalFromBigint(field)),
+    tag: frDecimalFromBigint(expectedTag),
   };
 }
 
