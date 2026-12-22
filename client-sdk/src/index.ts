@@ -243,21 +243,17 @@ export type {
   SharedSecret,
 } from "./shared-secret";
 export {
-  assertSwapFillOwner,
   commitSwapFill,
-  planSwapLeg,
   randomSwapSalt,
   randomSwapSessionId,
   swapOwnerCommitment,
   swapRoleNumber,
-  SWAP_LEG_MAX_INPUT_NOTES,
 } from "./swap-fill";
 export type {
   SwapContext,
   SwapFill,
   SwapFillCommitment,
   SwapFillParty,
-  SwapLegPlan,
   SwapOwnerPublicKey,
   SwapRole,
 } from "./swap-fill";

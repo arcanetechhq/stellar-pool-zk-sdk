@@ -23,9 +23,6 @@ import {
  * see `docs/adr/0002-dual-proof-fill.md`.
  */
 
-/** Input notes one participant can spend in the 2x2 leg. */
-export const SWAP_LEG_MAX_INPUT_NOTES = 2;
-
 const MAX_AMOUNT_EXCLUSIVE = 1n << 127n;
 const MAX_SESSION_ID_EXCLUSIVE = 1n << 128n;
 const MAX_LEDGER = 0xffff_ffff;
@@ -78,13 +75,6 @@ export interface SwapFillCommitment {
   termsCommitment: bigint;
   sessionKeysCommitment: bigint;
   disclosurePolicy: bigint;
-}
-
-export interface SwapLegPlan {
-  receiveAsset: string;
-  receiveAmount: bigint;
-  changeAsset: string;
-  changeAmount: bigint;
 }
 
 type Limbs = [bigint, bigint];
@@ -273,49 +263,4 @@ export async function commitSwapFill(fill: SwapFill): Promise<SwapFillCommitment
     [expiration + DISCLOSURE_SHIFT * disclosurePolicy, sessionKeysCommitment],
   ]);
   return { fillId, termsCommitment, sessionKeysCommitment, disclosurePolicy };
-}
-
-/** Throws unless this wallet's own key and salt open its side of the Fill. */
-export async function assertSwapFillOwner(
-  fill: SwapFill,
-  role: SwapRole,
-  owner: SwapOwnerPublicKey,
-  salt: bigint,
-): Promise<void> {
-  const expected = await swapOwnerCommitment(fill, owner, role, salt);
-  if (fill[role].ownerCommitment !== expected) {
-    throw new Error("swap fill: owner commitment does not open to this wallet");
-  }
-}
-
-/** Output values of one participant's 2x2 leg. A zero change becomes a padding note. */
-export function planSwapLeg(
-  fill: SwapFill,
-  role: SwapRole,
-  inputAmounts: readonly bigint[],
-): SwapLegPlan {
-  if (
-    inputAmounts.length === 0 ||
-    inputAmounts.length > SWAP_LEG_MAX_INPUT_NOTES
-  ) {
-    throw new Error(
-      `swap leg: expected 1 to ${SWAP_LEG_MAX_INPUT_NOTES} input notes`,
-    );
-  }
-  const own = fill[role];
-  const counterparty = fill[role === "maker" ? "taker" : "maker"];
-  const available = inputAmounts.reduce(
-    (sum, amount) => sum + requireAmount(amount, "input note amount"),
-    0n,
-  );
-  const sold = requireAmount(own.sellAmount, `${role} amount`);
-  if (available < sold) {
-    throw new Error("swap leg: input notes do not cover the sold amount");
-  }
-  return {
-    receiveAsset: counterparty.sellAsset,
-    receiveAmount: requireAmount(counterparty.sellAmount, "received amount"),
-    changeAsset: own.sellAsset,
-    changeAmount: available - sold,
-  };
 }

@@ -4,10 +4,8 @@ import { StrKey } from '@stellar/stellar-sdk';
 import { buildPoseidon } from 'circomlibjs';
 import * as wasm from '../pkg/client_sdk_wasm.js';
 import {
-  assertSwapFillOwner,
   BN254_SCALAR_MOD,
   commitSwapFill,
-  planSwapLeg,
   randomSwapSalt,
   randomSwapSessionId,
   swapOwnerCommitment,
@@ -96,18 +94,18 @@ for (const [name, variant] of Object.entries(variants)) {
   ids.add(fillId);
 }
 
-// Owner commitments: own key, role and salt open; anything else does not.
-await assertSwapFillOwner(fill, 'maker', ALICE, ALICE_SALT);
-await assertSwapFillOwner(fill, 'taker', BOB, BOB_SALT);
-const doesNotOpen = /does not open to this wallet/;
-await assert.rejects(assertSwapFillOwner(fill, 'maker', ALICE, BOB_SALT), doesNotOpen);
-await assert.rejects(assertSwapFillOwner(fill, 'maker', BOB, ALICE_SALT), doesNotOpen);
-await assert.rejects(assertSwapFillOwner(fill, 'taker', ALICE, ALICE_SALT), doesNotOpen);
-
-// The commitment itself is bound to one network, pool and session.
-for (const moved of [{ networkPassphrase: 'other' }, { poolContract: contract(8) }, { sessionId: 8n }]) {
-  await assert.rejects(assertSwapFillOwner({ ...fill, ...moved }, 'maker', ALICE, ALICE_SALT), doesNotOpen);
-}
+// An owner commitment is bound to the key, salt, role, network, pool and session.
+const ownerCommitments = await Promise.all([
+  swapOwnerCommitment(fill, ALICE, 'maker', ALICE_SALT),
+  swapOwnerCommitment(fill, BOB, 'maker', ALICE_SALT),
+  swapOwnerCommitment(fill, ALICE, 'maker', BOB_SALT),
+  swapOwnerCommitment(fill, ALICE, 'taker', ALICE_SALT),
+  swapOwnerCommitment({ ...fill, networkPassphrase: 'other' }, ALICE, 'maker', ALICE_SALT),
+  swapOwnerCommitment({ ...fill, poolContract: contract(8) }, ALICE, 'maker', ALICE_SALT),
+  swapOwnerCommitment({ ...fill, sessionId: 8n }, ALICE, 'maker', ALICE_SALT),
+]);
+assert.equal(ownerCommitments[0], fill.maker.ownerCommitment);
+assert.equal(new Set(ownerCommitments).size, ownerCommitments.length);
 
 // Malformed and non-canonical terms never get a Fill ID.
 const invalid = {
@@ -130,24 +128,6 @@ const invalid = {
 for (const [message, variant] of Object.entries(invalid)) {
   await assert.rejects(commitSwapFill(variant), new RegExp(message), message);
 }
-
-// Alice 125 USDC -> 25 USDC + 90 EURC. Bob 120 EURC -> 30 EURC + 100 USDC.
-assert.deepEqual(planSwapLeg(fill, 'maker', [units(125)]), {
-  receiveAsset: EURC,
-  receiveAmount: units(90),
-  changeAsset: USDC,
-  changeAmount: units(25),
-});
-assert.deepEqual(planSwapLeg(fill, 'taker', [units(70), units(50)]), {
-  receiveAsset: USDC,
-  receiveAmount: units(100),
-  changeAsset: EURC,
-  changeAmount: units(30),
-});
-assert.equal(planSwapLeg(fill, 'maker', [units(100)]).changeAmount, 0n);
-assert.throws(() => planSwapLeg(fill, 'maker', [units(99)]), /do not cover/);
-assert.throws(() => planSwapLeg(fill, 'maker', []), /1 to 2 input notes/);
-assert.throws(() => planSwapLeg(fill, 'maker', [units(50), units(50), units(25)]), /1 to 2 input notes/);
 
 assert.notEqual(randomSwapSalt(), randomSwapSalt());
 const sessionId = randomSwapSessionId();
