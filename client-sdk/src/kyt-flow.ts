@@ -186,7 +186,7 @@ async function prepareTransactionAllowingNonRootAuth(
   source: Keypair,
   networkPassphrase: string,
 ): Promise<ReturnType<TransactionBuilder['build']>> {
-  const recording = await simulateTransactionRecordingNonRoot(rpcUrl, tx.toXDR());
+  const recording = await simulateTransactionRecordingNonRoot(rpcUrl, tx.toXdr());
   const validUntilLedgerSeq = recording.latestLedger + 1000;
   const signedAuth = await Promise.all(
     recording.auth.map((entry) => {
@@ -417,7 +417,7 @@ export function localSignKytPassageAuthorization(
 ): string {
   const signer = Keypair.fromSecret(secretSeed);
   const sig = signer.sign(Buffer.from(authorization.authorizationHash, 'hex'));
-  return sig.toString('base64');
+  return Buffer.from(sig).toString('base64');
 }
 
 export { buildKytPassageAuthorization, derivePassageFromTransactContext, hashPublicSignalBytes };
