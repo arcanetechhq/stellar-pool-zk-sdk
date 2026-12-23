@@ -588,14 +588,19 @@ export class PrivacyPoolSDK {
   }
 
   /**
-   * Owner-bound nullifier: Poseidon255(3)(DOM_NULLIFIER_V3, nullifier, Poseidon255(2)(ownerPub)).
-   * `privKeyScalar` is the BabyJub spend scalar; ownerPub is scalar·G.
-   * @param nullifier Nullifier decimal string from coin data
-   * @param privKeyScalar Spend scalar decimal string
+   * Leaf-bound nullifier: Poseidon255(3)(DOM_NULLIFIER_V4 * 2^31 + leafIndex, nullifier, Poseidon255(2)(ownerPub)).
+   * The scalar only derives ownerPub. It is not hashed.
+   * @param nullifier Sender-chosen nullifier, decimal string
+   * @param privKeyScalar Spend or raw derived escrow scalar, decimal string
+   * @param leafIndex Merkle leaf index, decimal string
    * @returns Hex string (0x...) of the hash bytes
    */
-  calculateNullifierHash(nullifier: string, privKeyScalar: string): string {
-    return this.wasm.calculateNullifierHash(nullifier, privKeyScalar);
+  calculateNullifierHash(
+    nullifier: string,
+    privKeyScalar: string,
+    leafIndex: string,
+  ): string {
+    return this.wasm.calculateNullifierHash(nullifier, privKeyScalar, leafIndex);
   }
 
   /**
