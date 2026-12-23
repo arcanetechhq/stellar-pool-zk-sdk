@@ -190,10 +190,7 @@ async function prepareTransactionAllowingNonRootAuth(
   const validUntilLedgerSeq = recording.latestLedger + 1000;
   const signedAuth = await Promise.all(
     recording.auth.map((entry) => {
-      if (
-        entry.credentials().switch()
-          === xdr.SorobanCredentialsType.sorobanCredentialsSourceAccount()
-      ) {
+      if (entry.credentials.type === 'sorobanCredentialsSourceAccount') {
         return entry;
       }
       return authorizeEntry(entry, source, validUntilLedgerSeq, networkPassphrase);
@@ -265,7 +262,7 @@ async function simulateTransactionRecordingNonRoot(
   return {
     latestLedger,
     auth: (body.result.results?.[0]?.auth ?? []).map((entry) =>
-      xdr.SorobanAuthorizationEntry.fromXDR(entry, 'base64')),
+      xdr.SorobanAuthorizationEntry.fromXdr(entry, 'base64')),
   };
 }
 
