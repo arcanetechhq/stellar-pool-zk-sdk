@@ -141,7 +141,7 @@ export function zeroAddressSentinelBuffer(): Buffer {
 }
 
 export function addressToCanonicalXdr(address: string): Buffer {
-  return Address.fromString(address.trim()).toScVal().toXDR() as Buffer;
+  return Buffer.from(Address.fromString(address.trim()).toScVal().toXdr());
 }
 
 function appendAddressXdr(parts: Buffer[], address: string): void {
