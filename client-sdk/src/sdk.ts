@@ -500,6 +500,37 @@ export class PrivacyPoolSDK {
     );
   }
 
+  signPrivateAddressMessage(input: {
+    spendScalarHex: string;
+    nonceHex: string;
+    message: string;
+  }): { r8X: string; r8Y: string; s: string } {
+    const signed = this.wasm.signPrivateAddressMessage(
+      input.spendScalarHex,
+      input.nonceHex,
+      input.message,
+    ) as { r8_x: string; r8_y: string; s: string };
+    return { r8X: signed.r8_x, r8Y: signed.r8_y, s: signed.s };
+  }
+
+  verifyPrivateAddressMessage(input: {
+    publicKeyXHex: string;
+    publicKeyYHex: string;
+    message: string;
+    r8X: string;
+    r8Y: string;
+    s: string;
+  }): boolean {
+    return this.wasm.verifyPrivateAddressMessage(
+      input.publicKeyXHex,
+      input.publicKeyYHex,
+      input.message,
+      input.r8X,
+      input.r8Y,
+      input.s,
+    ) as boolean;
+  }
+
   /**
    * `Transaction(20,nIns,nOuts)` proof from high-level legs: maps to witness input (incl. `"dummy"` ECDH via WASM), then Groth16 → Soroban hex.
    * Slots are padded to the selected ZK config layout (bundled 2×2 or 6×6).

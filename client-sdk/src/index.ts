@@ -194,6 +194,11 @@ export {
   splitCiphertextBlob,
 } from "./ciphertext-blob";
 export {
+  signPrivateAddressMessage,
+  verifyPrivateAddressMessage,
+} from "./private-address-message";
+export type { PrivateAddressMessageSignature } from "./private-address-message";
+export {
   STEALTH_ADDRESS_HRP,
   decodeStealthAddress,
   encodeStealthAddress,
