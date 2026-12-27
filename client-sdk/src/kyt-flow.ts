@@ -186,14 +186,11 @@ async function prepareTransactionAllowingNonRootAuth(
   source: Keypair,
   networkPassphrase: string,
 ): Promise<ReturnType<TransactionBuilder['build']>> {
-  const recording = await simulateTransactionRecordingNonRoot(rpcUrl, tx.toXDR());
+  const recording = await simulateTransactionRecordingNonRoot(rpcUrl, tx.toXdr());
   const validUntilLedgerSeq = recording.latestLedger + 1000;
   const signedAuth = await Promise.all(
     recording.auth.map((entry) => {
-      if (
-        entry.credentials().switch()
-          === xdr.SorobanCredentialsType.sorobanCredentialsSourceAccount()
-      ) {
+      if (entry.credentials.type === 'sorobanCredentialsSourceAccount') {
         return entry;
       }
       return authorizeEntry(entry, source, validUntilLedgerSeq, networkPassphrase);
@@ -265,7 +262,7 @@ async function simulateTransactionRecordingNonRoot(
   return {
     latestLedger,
     auth: (body.result.results?.[0]?.auth ?? []).map((entry) =>
-      xdr.SorobanAuthorizationEntry.fromXDR(entry, 'base64')),
+      xdr.SorobanAuthorizationEntry.fromXdr(entry, 'base64')),
   };
 }
 
@@ -420,7 +417,7 @@ export function localSignKytPassageAuthorization(
 ): string {
   const signer = Keypair.fromSecret(secretSeed);
   const sig = signer.sign(Buffer.from(authorization.authorizationHash, 'hex'));
-  return sig.toString('base64');
+  return Buffer.from(sig).toString('base64');
 }
 
 export { buildKytPassageAuthorization, derivePassageFromTransactContext, hashPublicSignalBytes };

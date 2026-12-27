@@ -99,6 +99,19 @@ declare module 'privacy-pool-client-sdk/pkg/client_sdk_wasm.js' {
     pub_x_hex: string,
     pub_y_hex: string,
   ): { x: string; y: string };
+  export function signPrivateAddressMessage(
+    spend_scalar_hex: string,
+    nonce_hex: string,
+    message: string,
+  ): { r8_x: string; r8_y: string; s: string };
+  export function verifyPrivateAddressMessage(
+    public_x_hex: string,
+    public_y_hex: string,
+    message: string,
+    r8_x_hex: string,
+    r8_y_hex: string,
+    s_hex: string,
+  ): boolean;
   export type SyncInitInput = BufferSource | WebAssembly.Module;
   export function initSync(imports: { module: SyncInitInput }): unknown;
   export default function __wbg_init(module_or_path?: unknown): Promise<unknown>;

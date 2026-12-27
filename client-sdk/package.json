@@ -1,5 +1,5 @@
 {
-  "version": "0.16.0",
+  "version": "0.17.1",
   "name": "@arcanetech/stellar-privacy-pool-zk-sdk",
   "description": "Client SDK for Soroban Privacy Pools - coin generation, withdrawal proofs, and proof serialization",
   "main": "dist/index.node.mjs",
@@ -40,7 +40,7 @@
   },
   "dependencies": {
     "@noble/hashes": "^2.2.0",
-    "@stellar/stellar-sdk": "^16.0.1",
+    "@stellar/stellar-sdk": "17.5.0",
     "bech32": "^2.0.0",
     "circomlibjs": "^0.1.7",
     "ffjavascript": "^0.3.0"

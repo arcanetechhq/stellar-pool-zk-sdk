@@ -1,11 +1,15 @@
+mod babyjub_ops;
 pub mod coin;
 pub mod convert;
 pub mod derived_escrow;
+mod eddsa;
 pub mod groth16;
 pub mod merkle;
 pub mod nullifier_key;
 pub mod params;
 pub mod poseidon;
+mod poseidon_circom;
+mod poseidon_circom_constants;
 pub mod stealth;
 pub mod utils;
 
@@ -622,4 +626,67 @@ pub fn ecdh_shared_key_js(
         y: hex::encode(y),
     };
     serde_wasm_bindgen::to_value(&out).map_err(|e| JsValue::from_str(&format!("{e}")))
+}
+
+fn message_digest_bytes(message: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"privacy-pool-stpl1-message-v1\n");
+    hasher.update(message.as_bytes());
+    let digest = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
+}
+
+/// EdDSA-Poseidon signature of an arbitrary UTF-8 message with a spend scalar.
+/// Domain-separated from registry binding by the `PMSG` Poseidon domain.
+#[wasm_bindgen(js_name = "signPrivateAddressMessage")]
+pub fn sign_private_address_message_js(
+    spend_scalar_hex: &str,
+    nonce_hex: &str,
+    message: &str,
+) -> Result<JsValue, JsValue> {
+    let spend = stealth::parse_scalar_hex(spend_scalar_hex).map_err(|e| JsValue::from_str(&e))?;
+    let nonce = stealth::parse_scalar_hex(nonce_hex).map_err(|e| JsValue::from_str(&e))?;
+    let digest = message_digest_bytes(message);
+    let (signature, _public_x, _public_y) = eddsa::sign_message(&spend, &nonce, &digest)
+        .map_err(|error| JsValue::from_str(&format!("sign message: {error:?}")))?;
+    #[derive(serde::Serialize)]
+    struct Signed {
+        r8_x: String,
+        r8_y: String,
+        s: String,
+    }
+    serde_wasm_bindgen::to_value(&Signed {
+        r8_x: hex::encode(signature.r8_x),
+        r8_y: hex::encode(signature.r8_y),
+        s: hex::encode(signature.s),
+    })
+    .map_err(|e| JsValue::from_str(&format!("{e}")))
+}
+
+/// Returns true when the EdDSA-Poseidon signature matches the private-address
+/// public key and UTF-8 message.
+#[wasm_bindgen(js_name = "verifyPrivateAddressMessage")]
+pub fn verify_private_address_message_js(
+    public_x_hex: &str,
+    public_y_hex: &str,
+    message: &str,
+    r8_x_hex: &str,
+    r8_y_hex: &str,
+    s_hex: &str,
+) -> Result<bool, JsValue> {
+    let public_x = stealth::parse_scalar_hex(public_x_hex).map_err(|e| JsValue::from_str(&e))?;
+    let public_y = stealth::parse_scalar_hex(public_y_hex).map_err(|e| JsValue::from_str(&e))?;
+    let r8_x = stealth::parse_scalar_hex(r8_x_hex).map_err(|e| JsValue::from_str(&e))?;
+    let r8_y = stealth::parse_scalar_hex(r8_y_hex).map_err(|e| JsValue::from_str(&e))?;
+    let s = stealth::parse_scalar_hex(s_hex).map_err(|e| JsValue::from_str(&e))?;
+    let digest = message_digest_bytes(message);
+    Ok(eddsa::verify_message_signature(
+        &public_x,
+        &public_y,
+        &digest,
+        &eddsa::RegistrationSignature { r8_x, r8_y, s },
+    ))
 }
