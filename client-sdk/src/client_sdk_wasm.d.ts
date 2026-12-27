@@ -55,6 +55,12 @@ declare module 'privacy-pool-client-sdk/pkg/client_sdk_wasm.js' {
     r1cs: Uint8Array,
     inputs_json: string,
   ): { proof_hex: string; public_hex: string };
+  export function signPrivateAddressRegistration(
+    spend_scalar_hex: string,
+    nonce_hex: string,
+    owner_payload_hex: string,
+    registry_payload_hex: string,
+  ): { r8X: string; r8Y: string; s: string };
   export function calculateNullifierHash(
     priv_key_scalar_decimal: string,
     leaf_index_decimal: string,
