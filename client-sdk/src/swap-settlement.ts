@@ -1,4 +1,4 @@
-import { Address, hash as sha256Buffer, StrKey } from "@stellar/stellar-sdk";
+import { Address, hash, StrKey } from "@stellar/stellar-sdk";
 import { swapRoleNumber, type SwapFill, type SwapRole } from "./swap-fill";
 import { BN254_SCALAR_MOD } from "./withdrawal-transaction-input";
 
@@ -12,6 +12,9 @@ import { BN254_SCALAR_MOD } from "./withdrawal-transaction-input";
 const CONSENT_DOMAIN = "ArcanePrivateSwapConsent/v1";
 const CANCEL_DOMAIN = "ArcanePrivateSwapCancel/v1";
 const PASSAGE_DOMAIN = "ArcanePrivateSwapPassage/v1";
+
+/** The Stellar SDK returns a plain `Uint8Array`, whose `toString("hex")` is not hex. */
+const sha256Buffer = (bytes: Uint8Array): Buffer => Buffer.from(hash(bytes));
 
 const HASH_BYTES = 32;
 const PROOF_BYTES = 256;

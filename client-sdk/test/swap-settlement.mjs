@@ -21,7 +21,7 @@ const maker = leg(0x10);
 const taker = leg(0x20);
 const relayer = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 5));
 const passage = { fillId, relayer, role: 'maker', leg: maker };
-const digest = (message) => hash(message).toString('hex');
+const digest = (message) => Buffer.from(hash(message)).toString('hex');
 
 // Known-answer vectors asserted by `signed_messages_match_the_sdk` in the pool tests.
 const actual = {

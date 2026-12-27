@@ -615,11 +615,17 @@ export async function encryptNoteAuditSlot(parameters: {
   auditEphemeralScalar: string;
   plaintext: readonly string[];
   slotIndex: number;
+  /** Length of a record that is not a circuit slot. Circuit slots always have {@link NOTE_AUDIT_LEN} limbs. */
+  expectedLength?: number;
   ecdhShared: EcdhSharedKeyFn;
 }): Promise<{ ciphertext: string[]; tag: string }> {
-  if (parameters.plaintext.length !== NOTE_AUDIT_LEN) {
+  const expectedLength = parameters.expectedLength ?? NOTE_AUDIT_LEN;
+  if (
+    parameters.plaintext.length !== expectedLength ||
+    expectedLength === 0
+  ) {
     throw new Error(
-      `encryptNoteAuditSlot: expected ${String(NOTE_AUDIT_LEN)} limbs`,
+      `encryptNoteAuditSlot: expected ${String(expectedLength)} limbs`,
     );
   }
   if (!Number.isInteger(parameters.slotIndex) || parameters.slotIndex < 0) {
