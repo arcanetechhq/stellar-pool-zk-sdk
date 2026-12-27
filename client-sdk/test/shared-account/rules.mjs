@@ -239,7 +239,12 @@ test('false or lost former teams give a warning and stop nobody', () => {
   change(w, device(w, anna), [anna, carl], [anna, boris]);
   change(w, device(w, anna), [anna, dina], [anna, carl]);
   const d = device(w, anna);
-  const now = look(w, d).record.policy;
+  const seen = look(w, d);
+  const now = seen.record.policy;
+  // The own secrets are enough to find the records of the former teams in the pool.
+  const found = seen.records.filter((r) => r.policy.hash !== now.hash).map((r) => ({ team: s.publicTeam(r.policy), blind: r.blind, index: r.index }));
+  assert.equal(found.length, 1);
+  assert.equal(s.formerTeams(d.account, now, { history: found, leafAt: leafAt(w) }).warnings.length, 0);
   const warn = (history, at = leafAt(w)) => s.formerTeams(d.account, now, { history, leafAt: at }).warnings.length;
   assert.equal(warn(d.history), 0);
   assert.equal(warn([]), 1);

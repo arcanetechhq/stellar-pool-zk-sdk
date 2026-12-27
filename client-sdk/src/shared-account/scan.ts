@@ -24,6 +24,8 @@ export interface PublishedOperation {
 export interface ScanResult {
   /** `null` before the first operation, `undefined` if the team in force is one this person has no secrets of. */
   record: TeamRecord | null | undefined;
+  /** Records found with the given teams, in the order of the operations. The teams of the earlier ones are the former teams. */
+  records: TeamRecord[];
   /** Unspent change. Payments to the address are opened with `openIncomingNote`, not here. */
   change: PlacedNote[];
   /** Places of a change in an unknown token. */
@@ -81,6 +83,7 @@ export function scan(
     !used.has(recordOf(account, null));
   return {
     record: first ? null : records.find((r) => !used.has(recordOf(account, r))),
+    records,
     change: [...notes.values()].filter(
       (n) => n.value > 0n && !used.has(noteNullifier(account, n)),
     ),
