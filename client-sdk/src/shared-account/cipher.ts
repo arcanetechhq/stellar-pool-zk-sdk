@@ -57,6 +57,27 @@ export interface PublishedNote {
   tag: bigint;
 }
 
+function readFields(
+  incoming: bigint,
+  { ephemeralKey, ciphertext }: Pick<PublishedNote, "ephemeralKey" | "ciphertext">,
+): { plain: bigint[]; tag: bigint } {
+  const key = messageKey(ephemeralKey, incoming);
+  const plain = ciphertext.map((value, at) =>
+    mod(field(value, "ciphertext") - stream(key, at)),
+  );
+  return { plain, tag: H(DOM_OUTPUT_NOTE_TAG, key.key, key.nonce, ...plain) };
+}
+
+/** The tag of a note that somebody else kept without it. It proves nothing: whether the note is real is seen from its leaf. */
+export function noteTag(
+  account: Pick<SharedAccount, "incoming">,
+  note: Pick<PublishedNote, "ephemeralKey" | "ciphertext">,
+): bigint | undefined {
+  return isKey(note.ephemeralKey)
+    ? readFields(account.incoming, note).tag
+    : undefined;
+}
+
 /** A payment to the address of the account, or `undefined` if the note is for somebody else. A note for this account that could
  *  never be spent throws, so that it is not lost without a word. */
 export function openIncomingNote(
@@ -64,13 +85,8 @@ export function openIncomingNote(
   note: PublishedNote,
 ): PlacedNote | undefined {
   if (!isKey(note.ephemeralKey)) return undefined;
-  const key = messageKey(note.ephemeralKey, account.incoming);
-  const plain = note.ciphertext.map((value, at) =>
-    mod(field(value, "ciphertext") - stream(key, at)),
-  );
-  if (H(DOM_OUTPUT_NOTE_TAG, key.key, key.nonce, ...plain) !== note.tag) {
-    return undefined;
-  }
+  const { plain, tag } = readFields(account.incoming, note);
+  if (tag !== note.tag) return undefined;
   // The address gets empty notes too: the record of a team with the same view key is one.
   if (plain[0] === 0n) return undefined;
   return { ...receiveNote(account.address, plain, note.leaf), index: note.index };

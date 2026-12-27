@@ -25,7 +25,7 @@ export {
   type OwnView,
 } from "./team-change";
 export { fromMessage, toMessage } from "./message";
-export { encryptNote, openIncomingNote, type PublishedNote } from "./cipher";
+export { encryptNote, noteTag, openIncomingNote, type PublishedNote } from "./cipher";
 export { exitOpening, type ExitOpening, type KeyHex } from "./exit";
 export {
   escrowOwner,

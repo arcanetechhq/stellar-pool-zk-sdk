@@ -326,6 +326,10 @@ test('a payment to the address is opened by every member, and a note that could 
   const got = s.openIncomingNote(d.account, incoming(w.account.address, 25n));
   assert.equal(got.value, 25n);
   assert.equal(got.index, 4);
+  // A copy kept without the tag: the owner computes it, for a stranger it stays meaningless.
+  const { tag, ...kept } = incoming(w.account.address, 25n);
+  assert.equal(s.noteTag(d.account, kept), tag);
+  assert.throws(() => { const other = incoming(shop, 25n); s.openIncomingNote(d.account, { ...other, tag: s.noteTag(d.account, other) }); });
   assert.equal(s.openIncomingNote(d.account, incoming(shop, 25n)), undefined);
   assert.equal(s.openIncomingNote(d.account, incoming(w.account.address, 0n)), undefined);
   assert.throws(() => s.openIncomingNote(d.account, incoming(w.account.address, 25n, 1n)), /accumulator/);
