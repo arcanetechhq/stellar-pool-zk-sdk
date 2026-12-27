@@ -702,6 +702,7 @@ dependencies = [
  "serde-wasm-bindgen",
  "serde_json",
  "sha2",
+ "taceo-ark-babyjubjub",
  "wasm-bindgen",
 ]
 
