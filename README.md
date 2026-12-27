@@ -56,6 +56,15 @@ Release CI fingerprints each stem from `shapes.json`, rebuilds only changed form
 
 `ZK_ARTIFACT_BASE_URL` pointing at a local directory stays a flat folder (`./artifacts` for demos).
 
+## Shared accounts
+
+`sharedAccount` in the package holds the rules of an M-of-N account: teams, requests, approvals, team changes and reading the pool. `PrivacyPoolSDK.proveSharedOperation` proves an operation with the `shared` shape.
+
+```bash
+cd client-sdk && node --test test/shared-account/rules.mjs
+ZK_ARTIFACT_BASE_URL=$PWD/../artifacts node test/shared-account/proof.mjs   # needs ./scripts/build-shape.sh shared
+```
+
 ## Demos
 
 Set `POOLS_DIR` (default `./soroban-privacy-pools`) for `stellar contract build`, `scripts/deploy-pool.sh`, and `scripts/add_zk_config.sh`. Pass `--shape-json ./shapes.json`. Local proving artifacts come from `./artifacts` or `ZK_ARTIFACT_BASE_URL`.
