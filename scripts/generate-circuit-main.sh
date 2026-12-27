@@ -60,6 +60,8 @@ match = next((item for item in data.get("shapes", []) if item.get("id") == shape
 if match is None:
     raise SystemExit(f"shape id {shape_id!r} not in {path}")
 stem = match["stem"]
+if match.get("template") and kind == "delegated":
+    raise SystemExit(f"shape {shape_id} has no delegated form")
 if kind == "delegated":
     stem = "main_delegated" if stem == "main" else f"{stem}_delegated"
 values = {
@@ -72,6 +74,9 @@ values = {
     "NOTE_AUDIT_LEN": match.get("noteAuditLen", data.get("noteAuditLen")),
     "NOTE_OUTPUT_LEN": match.get("noteOutputLen", data.get("noteOutputLen")),
     "STEM": stem,
+    "TEMPLATE": match.get("template", "Transaction"),
+    "N_MONEY": match.get("nMoney", 0),
+    "N_SIGNERS": match.get("nSigners", 0),
 }
 for key, value in values.items():
     if value is None:
@@ -90,7 +95,16 @@ else
   template='Transaction'
 fi
 
+if [[ "$TEMPLATE" == "TransactionShared" ]]; then
+  include='transaction_shared.circom'
+  template='TransactionShared'
+fi
+
 params="${TREE_DEPTH}, ${N_INS}, ${N_OUTS}, ${PUBLIC_N_INPUTS}, ${PUBLIC_N_OUTPUTS}, ${N_AUDIT_SLOTS}, ${NOTE_AUDIT_LEN}, ${NOTE_OUTPUT_LEN}"
+
+if [[ "$TEMPLATE" == "TransactionShared" ]]; then
+  params="${TREE_DEPTH}, ${N_MONEY}, ${N_SIGNERS}, ${N_OUTS}, ${NOTE_AUDIT_LEN}, ${NOTE_OUTPUT_LEN}"
+fi
 
 if [[ "$PUBLIC_N_INPUTS" == "0" && "$PUBLIC_N_OUTPUTS" == "0" ]]; then
   public_block='stateRoot,

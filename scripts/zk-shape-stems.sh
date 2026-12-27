@@ -11,5 +11,7 @@ for shape in data.get("shapes", []):
     base = shape["stem"]
     delegated = "main_delegated" if base == "main" else f"{base}_delegated"
     print(f"{shape['id']}\tdirect\t{base}")
+    if "template" in shape:
+        continue  # a circuit of its own has no delegated form
     print(f"{shape['id']}\tdelegated\t{delegated}")
 PY

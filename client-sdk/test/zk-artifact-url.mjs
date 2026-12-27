@@ -37,7 +37,7 @@ assert.equal(typeof ZK_SDK_PACKAGE_VERSION, "string");
 
 const files = defaultZkArtifactFileUrls();
 const base = expectedBase(ZK_ARTIFACT_VERSION);
-assert.equal(ZK_CDN_PROVING_ARTIFACT_FILES.length, 18);
+assert.equal(ZK_CDN_PROVING_ARTIFACT_FILES.length, 21);
 for (const fileName of ZK_CDN_PROVING_ARTIFACT_FILES) {
   assert.equal(files[fileName], `${base}/${fileName}`);
   assert.equal(fileName.includes("verification_key"), false);
