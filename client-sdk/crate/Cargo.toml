@@ -38,6 +38,7 @@ getrandom = { version = "0.2", features = ["js"] }
 hex = "0.4"
 ark-ec = "0.5"
 cryptography = { path = "../../soroban-privacy-pools/libs/cryptography" }
+taceo-ark-babyjubjub = { version = "0.5.3", default-features = false }
 sha2 = "0.10"
 anyhow = "1"
 # Groth16 / graph witness (arkworks 0.6, isolated from convert.rs 0.5)

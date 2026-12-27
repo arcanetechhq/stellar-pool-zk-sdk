@@ -1,10 +1,14 @@
+mod babyjub_ops;
 pub mod coin;
 pub mod convert;
 pub mod derived_escrow;
+mod eddsa;
 pub mod groth16;
 pub mod merkle;
 pub mod params;
 pub mod poseidon;
+mod poseidon_circom;
+mod poseidon_circom_constants;
 pub mod stealth;
 pub mod utils;
 
@@ -626,7 +630,7 @@ pub fn sign_private_address_message_js(
     let spend = stealth::parse_scalar_hex(spend_scalar_hex).map_err(|e| JsValue::from_str(&e))?;
     let nonce = stealth::parse_scalar_hex(nonce_hex).map_err(|e| JsValue::from_str(&e))?;
     let digest = message_digest_bytes(message);
-    let (signature, _public_x, _public_y) = cryptography::sign_message(&spend, &nonce, &digest)
+    let (signature, _public_x, _public_y) = eddsa::sign_message(&spend, &nonce, &digest)
         .map_err(|error| JsValue::from_str(&format!("sign message: {error:?}")))?;
     #[derive(serde::Serialize)]
     struct Signed {
@@ -659,10 +663,10 @@ pub fn verify_private_address_message_js(
     let r8_y = stealth::parse_scalar_hex(r8_y_hex).map_err(|e| JsValue::from_str(&e))?;
     let s = stealth::parse_scalar_hex(s_hex).map_err(|e| JsValue::from_str(&e))?;
     let digest = message_digest_bytes(message);
-    Ok(cryptography::verify_message_signature(
+    Ok(eddsa::verify_message_signature(
         &public_x,
         &public_y,
         &digest,
-        &cryptography::RegistrationSignature { r8_x, r8_y, s },
+        &eddsa::RegistrationSignature { r8_x, r8_y, s },
     ))
 }
