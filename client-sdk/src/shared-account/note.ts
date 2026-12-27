@@ -85,7 +85,7 @@ export const markOf = (
 /** The nullifier of the record in force. A team change is signed for this record only. */
 export const recordOf = (
   account: Pick<SharedAccount, "id" | "nk">,
-  record: TeamRecord | null,
+  record?: TeamRecord | null,
 ): bigint =>
   record
     ? H(

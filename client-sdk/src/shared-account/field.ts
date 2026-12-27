@@ -133,17 +133,35 @@ const outer = (p: [Element, Element]): Pair => {
 
 export const multiply = (point: Pair, by: bigint): Pair =>
   outer(primitives().curve.mulPointEscalar(inner(point), by));
-export const publicKey = (secret: bigint): Pair =>
+const REMEMBERED = 512;
+
+/** Teams are read again and again, and a curve multiplication is slow. Only pure functions of their one argument belong here. */
+function remember<In, Out>(compute: (input: In) => Out, key: (input: In) => string): (input: In) => Out {
+  const known = new Map<string, Out>();
+  return (input) => {
+    const name = key(input);
+    const found = known.get(name);
+    if (found !== undefined) return found;
+    const result = compute(input);
+    if (known.size >= REMEMBERED) known.clear();
+    known.set(name, result);
+    return result;
+  };
+}
+
+const basePoint = (secret: bigint): Pair =>
   outer(primitives().curve.mulPointEscalar(primitives().curve.Base8, secret));
+export const publicKey = remember(basePoint, String);
 export const samePoint = (a: Pair, b: Pair): boolean =>
   a[0] === b[0] && a[1] === b[1];
 /** A key and its mirror `(-x, y)` belong to one person: the secret of one gives the other. */
 export const samePerson = (a: Pair, b: Pair): boolean => a[1] === b[1];
 
 /** On the curve, in the subgroup of prime order, not the identity and not the point of order two. */
-export function isKey(point: Pair): boolean {
-  return point[0] !== 0n && primitives().curve.inSubgroup(inner(point));
-}
+export const isKey = remember(
+  (point: Pair) => point[0] !== 0n && primitives().curve.inSubgroup(inner(point)),
+  String,
+);
 
 const challenge = (R8: Pair, pub: Pair, message: bigint): bigint =>
   COFACTOR * H(...R8, ...pub, message);
@@ -151,7 +169,7 @@ const challenge = (R8: Pair, pub: Pair, message: bigint): bigint =>
 export function sign(secret: bigint, message: bigint): Signature {
   const pub = publicKey(secret);
   const nonce = randomScalar();
-  const R8 = publicKey(nonce);
+  const R8 = basePoint(nonce);
   const S = mod(
     nonce + challenge(R8, pub, message) * secret,
     BABYJUB_SUBGROUP_ORDER,
@@ -171,7 +189,7 @@ export function verify(signature: Signature, message: bigint): boolean {
       inner(R8),
       inner(multiply(pub, challenge(R8, pub, message))),
     );
-    return samePoint(publicKey(S), outer(right));
+    return samePoint(basePoint(S), outer(right));
   } catch {
     return false;
   }
