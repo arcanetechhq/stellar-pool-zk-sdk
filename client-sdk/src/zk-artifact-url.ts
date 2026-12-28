@@ -60,6 +60,9 @@ export const ZK_CDN_PROVING_ARTIFACT_FILES = [
   "main_10x1_delegated.graph.bin",
   "main_10x1_delegated.r1cs.gz",
   "main_10x1_delegated_proving_key.bin",
+  "main_shared.graph.bin",
+  "main_shared.r1cs.gz",
+  "main_shared_proving_key.bin",
 ] as const;
 
 export type ZkCdnProvingArtifactFile =

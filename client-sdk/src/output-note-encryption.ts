@@ -615,11 +615,17 @@ export async function encryptNoteAuditSlot(parameters: {
   auditEphemeralScalar: string;
   plaintext: readonly string[];
   slotIndex: number;
+  /** Length of a record that is not a circuit slot. Circuit slots always have {@link NOTE_AUDIT_LEN} limbs. */
+  expectedLength?: number;
   ecdhShared: EcdhSharedKeyFn;
 }): Promise<{ ciphertext: string[]; tag: string }> {
-  if (parameters.plaintext.length !== NOTE_AUDIT_LEN) {
+  const expectedLength = parameters.expectedLength ?? NOTE_AUDIT_LEN;
+  if (
+    parameters.plaintext.length !== expectedLength ||
+    expectedLength === 0
+  ) {
     throw new Error(
-      `encryptNoteAuditSlot: expected ${String(NOTE_AUDIT_LEN)} limbs`,
+      `encryptNoteAuditSlot: expected ${String(expectedLength)} limbs`,
     );
   }
   if (!Number.isInteger(parameters.slotIndex) || parameters.slotIndex < 0) {
@@ -661,10 +667,11 @@ export async function decryptNoteAuditSlot(parameters: {
   auditPublicKey: readonly [string, string];
   auditEphemeralScalar: string;
   ciphertext: readonly string[];
-  tag: string;
+  /** Omit when the tag is not known yet, then compare the returned one. */
+  tag?: string;
   slotIndex: number;
   ecdhShared: EcdhSharedKeyFn;
-}): Promise<{ plaintext: string[] }> {
+}): Promise<{ plaintext: string[]; tag: string }> {
   if (parameters.ciphertext.length !== NOTE_AUDIT_LEN) {
     throw new Error(
       `decryptNoteAuditSlot: expected ${String(NOTE_AUDIT_LEN)} limbs`,
@@ -698,11 +705,15 @@ export async function decryptNoteAuditSlot(parameters: {
     nonce,
     message: decrypted,
   });
-  if (expectedTag !== bigintFromHex(parameters.tag)) {
+  if (
+    parameters.tag !== undefined &&
+    expectedTag !== bigintFromHex(parameters.tag)
+  ) {
     throw new Error("Audit slot tag verification failed");
   }
   return {
     plaintext: decrypted.map((field) => frDecimalFromBigint(field)),
+    tag: frDecimalFromBigint(expectedTag),
   };
 }
 

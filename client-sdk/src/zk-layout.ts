@@ -6,6 +6,8 @@ export const BINDING_ZK_NONCE = 3n;
 export const SIX_BY_SIX_ZK_NONCE = 6n;
 export const SIX_BY_SIX_BINDING_ZK_NONCE = 7n;
 export const TEN_BY_ONE_ZK_NONCE = 10n;
+/** Operations of a shared account. */
+export const SHARED_ACCOUNT_ZK_NONCE = 11n;
 
 export const LEGACY_PUBLIC_INPUT_PREFIX_LEN = 5;
 export const V2_PUBLIC_INPUT_PREFIX_LEN = 7;
@@ -23,6 +25,8 @@ export enum BundledZkCircuit {
   TwoByTwoDelegated = "2x2_delegated",
   SixBySixDelegated = "6x6_delegated",
   TenByOneDelegated = "10x1_delegated",
+  SwapLeg = "swap_leg",
+  SharedAccount = "shared",
 }
 
 export interface ZkCircuitLayoutFields {
@@ -75,6 +79,13 @@ export const DEFAULT_ZK_CIRCUITS: Record<string, BundledZkCircuitConfig> = {
     publicNOutputs: 1,
     circuit: BundledZkCircuit.TenByOne,
   },
+  [SHARED_ACCOUNT_ZK_NONCE.toString()]: {
+    nIns: 4,
+    nOuts: 4,
+    publicNInputs: 1,
+    publicNOutputs: 1,
+    circuit: BundledZkCircuit.SharedAccount,
+  },
 };
 
 export function layoutFromCircuitConfig(
@@ -116,6 +127,10 @@ export function bundledCircuitStem(circuit: BundledZkCircuit): string {
       return "main_6x6_delegated";
     case BundledZkCircuit.TenByOneDelegated:
       return "main_10x1_delegated";
+    case BundledZkCircuit.SwapLeg:
+      return "main_swap";
+    case BundledZkCircuit.SharedAccount:
+      return "main_shared";
     default:
       return "main";
   }
@@ -350,6 +365,18 @@ export function tenByOneBindingLayout(): ZkLayoutParams {
   );
 }
 
+export function sharedAccountLayout(): ZkLayoutParams {
+  return zkLayoutFromShapeBinding(
+    4,
+    4,
+    1,
+    1,
+    8,
+    BINDING_NOTE_AUDIT_LEN,
+    BINDING_NOTE_OUTPUT_LEN,
+  );
+}
+
 export function layoutForKnownNonce(nonce: bigint): ZkLayoutParams {
   if (nonce === LEGACY_ZK_NONCE) {
     return legacyOwnerBoundLayout();
@@ -368,6 +395,9 @@ export function layoutForKnownNonce(nonce: bigint): ZkLayoutParams {
   }
   if (nonce === TEN_BY_ONE_ZK_NONCE) {
     return tenByOneBindingLayout();
+  }
+  if (nonce === SHARED_ACCOUNT_ZK_NONCE) {
+    return sharedAccountLayout();
   }
   throw new Error(`unknown zk config nonce ${nonce.toString()}`);
 }

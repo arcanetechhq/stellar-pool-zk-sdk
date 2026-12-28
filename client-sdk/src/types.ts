@@ -6,8 +6,8 @@ export interface CoinData {
   /** Decimal Fr strings for Stellar asset contract id (`asset[0]`, `asset[1]` in `commitment.circom`). */
   asset_hi: string;
   asset_lo: string;
-  /** Decimal Fr `nkCommit` of the owner. */
-  nk_commit: string;
+  /** Decimal Fr `nkCommit` of the owner. The owner can always derive it from the spend scalar. */
+  nk_commit?: string;
   /** Decimal Fr application id (per-note KYT slot); optional on legacy coins. */
   application_id?: string;
 }
