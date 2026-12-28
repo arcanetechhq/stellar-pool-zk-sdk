@@ -130,12 +130,17 @@ export function readRequest(request: SharedRequest): SharedRequest {
   }
   const id = field(request.id, "request id");
   if (id === 0n) throw new Error("shared account: bad request id");
+  const payouts = [
+    readPayout(request.payouts[0], 0),
+    readPayout(request.payouts[1], 1),
+  ] as const;
+  // The circuit allows both at once. People who approve a team do not expect a payment inside.
+  if (request.newTeam && [...payouts, withdrawal].some(({ value }) => value > 0n)) {
+    throw new Error("shared account: a team change moves no money");
+  }
   return {
     id,
-    payouts: [
-      readPayout(request.payouts[0], 0),
-      readPayout(request.payouts[1], 1),
-    ],
+    payouts,
     withdrawal,
     ...(request.newTeam && {
       newTeam: request.newTeam,

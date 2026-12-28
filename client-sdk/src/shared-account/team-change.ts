@@ -9,7 +9,7 @@ import {
   type PlacedNote,
   type TeamRecord,
 } from "./note";
-import { approvalMessage, type Confirmation, type SharedRequest } from "./request";
+import { approvalMessage, readRequest, type Confirmation, type SharedRequest } from "./request";
 import { requireLeaf, type LeafAt } from "./scan";
 import {
   checkMembers,
@@ -181,6 +181,7 @@ function checkNextTeam(
   secret: bigint,
 ): { now: AnyTeam; next: AnyTeam; warnings: string[] } {
   if (!request.newTeam) return refuseTeam("this request does not change the team");
+  readRequest(request);
   const now = readTeam(given);
   const next = readTeam(request.newTeam);
   const former = formerTeams(account, now, view);

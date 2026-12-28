@@ -64,6 +64,22 @@ test('a request that would lose money or say something else than people see is r
   assert.notDeepEqual(payouts[0].to.pub, payouts[1].to.pub);
 });
 
+test('a team change never carries a payment or a withdrawal', () => {
+  const w = base();
+  const { full } = prepare(w, device(w, anna), [anna, boris]);
+  const paid = pay(10);
+  const out = s.createRequest({ withdrawal: { value: 5n, asset: ASSET, to: [1n, 2n] } });
+  for (const { payouts, withdrawal } of [paid, out]) {
+    const mixed = { ...full, payouts, withdrawal };
+    assert.throws(() => s.readRequest(mixed), /moves no money/);
+    assert.throws(() => s.createRequest({ ...mixed }), /moves no money/);
+    assert.throws(() => approveChange(w, mixed, [boris]), /moves no money/);
+    assert.throws(() => plan(w, device(w, anna), mixed, []), /moves no money/);
+  }
+  const fee = [s.createRequest().payouts[0], paid.payouts[0]];
+  assert.throws(() => s.readRequest({ ...full, payouts: fee }), /moves no money/);
+});
+
 test('numbers have one form', () => {
   const w = base();
   for (const id of [P, -1n, String(P), '07', '0x7', ' 7', '', 1.5, 2 ** 60, null, undefined, true, 0n]) {
