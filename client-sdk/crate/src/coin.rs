@@ -18,8 +18,8 @@ pub const DOM_NULLIFIER_V3: u64 = 1_346_917_939;
 pub const DOM_NULLIFIER_V4: u64 = 1_346_917_940;
 /// Low limb of the nullifier domain. Leaf indices fit in 31 bits.
 pub const NULLIFIER_INDEX_SHIFT: u64 = 2_147_483_648;
-/// Circom `DOM_COMMITMENT_V5` (`0x50433635` = "PC65").
-pub const DOM_COMMITMENT_V5: u64 = 1_346_582_069;
+/// Circom `DOM_COMMITMENT_V6` (`0x50433636` = "PC66").
+pub const DOM_COMMITMENT_V6: u64 = 1_346_582_070;
 
 /// Circom `CanonicalBabyScalar`: nonzero and below the BabyJub subgroup order.
 fn require_scalar_babyjub_range(sb: &[u8; 32]) -> Result<(), String> {
@@ -126,7 +126,7 @@ pub struct StateFile {
 /// Privacy-pool leaf hash (matches `circuits/commitment.circom` `CommitmentHasher`):
 /// `ownerKeyHash = Poseidon255(2)(ownerPub)`,
 /// `precommitment = Poseidon255(3)(secret, ownerMode, ownerKeyHash)`,
-/// commitment is the five-link `Poseidon255(3)` chain under `DOM_COMMITMENT_V5 * 2 + ownerMode`.
+/// commitment is the five-link `Poseidon255(3)` chain under `DOM_COMMITMENT_V6 * 2 + ownerMode`.
 /// Registered notes use `owner_mode = 0`.
 pub fn commitment_chain(
     value: Fr,
@@ -159,7 +159,7 @@ pub fn commitment_chain_with_accumulator(
     application_id: Fr,
     accumulator: Fr,
 ) -> Fr {
-    let domain = Fr::from(DOM_COMMITMENT_V5 * 2) + owner_mode;
+    let domain = Fr::from(DOM_COMMITMENT_V6 * 2) + owner_mode;
     let link0 = poseidon_hash_3(domain, value, precommitment(secret, owner_pub, owner_mode));
     let link1 = poseidon_hash_3(link0, nullifier, owner_pub.x);
     let link2 = poseidon_hash_3(link1, owner_pub.y, owner_pub.nk_commit);

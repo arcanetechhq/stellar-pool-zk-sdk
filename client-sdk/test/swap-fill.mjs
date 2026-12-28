@@ -138,14 +138,14 @@ assert.ok(sessionId > 0n && sessionId < 1n << 128n);
 wasm.initSync({ module: await readFile(new URL('../pkg/client_sdk_wasm_bg.wasm', import.meta.url)) });
 const poseidon = await buildPoseidon();
 const p3 = (...inputs) => BigInt(poseidon.F.toString(poseidon(inputs)));
-const DOM_COMMITMENT_V5 = 1_346_582_069n;
+const DOM_COMMITMENT_V6 = 1_346_582_070n;
 const crateChain = BigInt(
   wasm.commitmentChainHexWithAccumulator('1', '2', '3', '4', '5', '0', '6', '7', '8', '9', '0'),
 );
 const precommitment = p3(2n, 0n, p3(4n, 5n));
 const expected = [[1n, precommitment], [3n, 4n], [5n, 6n], [7n, 8n], [9n, 0n]].reduce(
   (link, pair) => p3(link, ...pair),
-  DOM_COMMITMENT_V5 * 2n,
+  DOM_COMMITMENT_V6 * 2n,
 );
 assert.equal(crateChain, expected);
 

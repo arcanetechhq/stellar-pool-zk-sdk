@@ -13,7 +13,7 @@ import {
   type SharedAccount,
 } from "./team";
 
-const TAG_COMMITMENT = 1346582069n;
+const TAG_COMMITMENT = 1346582070n;
 export const NO_ASSET: Pair = [0n, 0n];
 const NOTE_FIELDS = 7;
 const MAX_PLACE = 1n << 20n;
