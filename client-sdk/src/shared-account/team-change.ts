@@ -269,7 +269,8 @@ export function checkConfirmations(
   for (const given of request.confirmations ?? []) {
     if (!isConfirmation(account, request, now, given)) continue;
     const who = next.pubs.findIndex((pub) => samePoint(pub, given.pub));
-    byLeaf.set(given.leaf, (byLeaf.get(given.leaf) ?? new Set()).add(who));
+    const leaf = field(given.leaf, "record");
+    byLeaf.set(leaf, (byLeaf.get(leaf) ?? new Set()).add(who));
   }
   if (![...byLeaf.values()].some((who) => who.size === next.pubs.length)) {
     refuseTeam("not every member of the next team has confirmed its secrets");
