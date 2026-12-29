@@ -239,6 +239,24 @@ export function confirmTeam(
   return { leaf, ...sign(secret, confirmationMessage(account, request, now, leaf)) };
 }
 
+/** True when this member of the next team said it about this request. Whoever holds the secrets also compares the record. */
+export function isConfirmation(
+  account: SharedAccount,
+  request: SharedRequest,
+  now: AnyTeam,
+  given: Confirmation,
+): boolean {
+  try {
+    const next = readTeam(request.newTeam as AnyTeam);
+    const leaf = field(given.leaf, "record");
+    if (!next.pubs.some((pub) => samePoint(pub, given.pub))) return false;
+    if (hasSecrets(next) && nextLeaf(account, next, request) !== leaf) return false;
+    return verify(given, confirmationMessage(account, request, now, leaf));
+  } catch {
+    return false;
+  }
+}
+
 /** Every member of the next team confirmed this request, and all of them the same record. Confirmations that are not valid are
  *  skipped, so nobody can push out a good one. Whoever holds the secrets also compares the record. */
 export function checkConfirmations(
@@ -247,19 +265,11 @@ export function checkConfirmations(
   now: AnyTeam,
 ): void {
   const next = readTeam(request.newTeam as AnyTeam);
-  const expected = hasSecrets(next) ? nextLeaf(account, next, request) : undefined;
   const byLeaf = new Map<bigint, Set<number>>();
   for (const given of request.confirmations ?? []) {
-    try {
-      const leaf = field(given.leaf, "record");
-      const who = next.pubs.findIndex((pub) => samePoint(pub, given.pub));
-      const wanted = expected === undefined || expected === leaf;
-      const message = confirmationMessage(account, request, now, leaf);
-      if (who < 0 || !wanted || !verify(given, message)) continue;
-      byLeaf.set(leaf, (byLeaf.get(leaf) ?? new Set()).add(who));
-    } catch {
-      // Not a confirmation.
-    }
+    if (!isConfirmation(account, request, now, given)) continue;
+    const who = next.pubs.findIndex((pub) => samePoint(pub, given.pub));
+    byLeaf.set(given.leaf, (byLeaf.get(given.leaf) ?? new Set()).add(who));
   }
   if (![...byLeaf.values()].some((who) => who.size === next.pubs.length)) {
     refuseTeam("not every member of the next team has confirmed its secrets");

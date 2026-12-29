@@ -16,6 +16,7 @@ export {
   confirmTeam,
   formerTeams,
   invitation,
+  isConfirmation,
   joinInvitation,
   requestFor,
   type ChangeContext,
