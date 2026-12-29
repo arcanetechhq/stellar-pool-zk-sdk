@@ -148,6 +148,8 @@ test('nobody signs or sends a change until everybody in the next team has confir
   assert.throws(() => approveChange(w, renamed, [boris]), /not every member/);
   refused({ ...full, confirmations: prepare(w, by, [anna, carl, dina]).full.confirmations });
   approveChange(w, { ...full, confirmations: [...forged, ...all] }, [boris, anna]);
+  // A member may send the record as text or as a number, it is the same record.
+  approveChange(w, { ...full, confirmations: all.map((given, i) => (i ? given : { ...given, leaf: String(BigInt(given.leaf)) })) }, [boris, anna]);
 });
 
 test('a leaving member signs without the next secrets, and who stays does not', () => {
